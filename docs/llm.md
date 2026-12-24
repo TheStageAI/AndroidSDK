@@ -128,6 +128,7 @@ println(out.text)                              // out.tokens_per_second, ...
 | output `time_to_first_token` / `total_seconds` | `Double` | Latency breakdown (`prefill_seconds` / `decode_seconds` too). |
 | output `stop_reason` | `String` | `"eos"` (the model ended its turn), `"stop_sequence"` or `"max_new_tokens"` (cut off); with tools also `"tool_calls"` and `"max_tool_rounds"`. |
 | output `tool_calls`, `final_text`, `thinking` | — | With tools only: the calls the model made, the visible answer, the reasoning. See [Tool calling](#tool-calling). |
+| output `dropped_messages` | `Int` | Only when the conversation did not fit the context: how many of the oldest `messages` were left out. See [Conversations over the context](#conversations-over-the-context). |
 
 From Kotlin, `TheStageLLM.infer(...)` takes the same fields as named
 parameters (`sampling: SamplingParams` for the sampling ones) and
@@ -391,9 +392,33 @@ final result = await TheStageFlutterSDK.infer(
 From Kotlin, pass `prompt = ""` and `messages =
 listOf(ChatTurn(ChatTurn.Role.USER, ...), ...)` to `TheStageLLM.infer` /
 `infer_stream` (`prompt` is a required parameter; with `messages` the
-new user message is the last turn). The conversation
-(prompt and reply) must fit the model's context; trim the oldest
-turns as it grows.
+new user message is the last turn).
+
+### Conversations over the context
+
+When `messages` no longer fit the model's context, the SDK leaves out
+the oldest turns and answers from the rest:
+
+- The system prompt, the last user message and everything after it
+  always stay.
+- What is kept starts at a user message, so a tool call is never
+  separated from its result.
+- One cut leaves room for the next few turns, so it does not happen
+  on every message.
+
+The result then carries `dropped_messages`, the number of messages
+left out: a key of the batch result and of the stream's `final`
+chunk, and a field of `LlmResult`, of the last `LlmStreamChunk` and of
+`LlmStreamEvent.Final`. It is absent (0 in Kotlin) when the whole
+conversation was used. Show it if the user should know that the model
+no longer sees the start of the chat, or send a summary of the older
+turns in `system_prompt`.
+
+If the last user message and what follows it do not fit by
+themselves, the call fails with `InputTooLongException`: send a
+shorter message, or load the model with a larger
+[context](#context-size-n_ctx). A conversation with images is never
+cut; over the context it fails the same way.
 
 ### Prompt cache
 
@@ -575,8 +600,9 @@ How the loop runs:
 - Cancelling the collecting coroutine cancels the running tool and
   the generation.
 - If the conversation plus the results outgrows the model's context,
-  the flow throws an `IllegalStateException`; shorten the history or
-  the tool results.
+  the oldest turns are left out before the next round (`Final`'s
+  `dropped_messages`). If the running turn alone is too long, the flow
+  throws an `IllegalStateException`: return shorter tool results.
 
 Batch: `llm.infer(prompt = …, tools = …)` runs the same loop to the
 end and returns an `LlmResult` with `tool_calls`, `final_text` and
@@ -709,7 +735,7 @@ Chunks of a stream with `tools`:
 | `thinking_delta` | `delta` | Optional "thinking…" indicator; never the answer. |
 | `tool_call` | `name`, `arguments` (`Map`) | Run the tool (after the stream ends, or right away). |
 | `tool_result` | `name`, `content` | Only for tools the SDK runs itself; never in a Flutter tool loop. |
-| `final` | `stop_reason`, `final_text`, `tool_calls` (`[{name, arguments}]`), `thinking`, `raw_text`, metrics | The request is over. `stop_reason` `"tool_calls"`: run the calls and ask again. `delta` and `raw_text` hold the raw reply with its markup; do not show them. |
+| `final` | `stop_reason`, `final_text`, `tool_calls` (`[{name, arguments}]`), `thinking`, `raw_text`, `dropped_messages`, metrics | The request is over. `stop_reason` `"tool_calls"`: run the calls and ask again. `delta` and `raw_text` hold the raw reply with its markup; do not show them. |
 
 Without `tools`, chunks stay `text` + `final` as in
 [Streaming](#streaming), and batch `infer` keeps its keys. Batch
@@ -871,7 +897,7 @@ narrow:
 | Flutter: markup shows in the bubble | Rendering the `final` chunk's `delta` or `raw_text`. | Render only `text_delta` (or `final_text`). |
 | `stop_reason` `"max_tool_rounds"` | The model kept calling tools. | Check the tool results answer the question; raise `max_tool_rounds` only if more steps are real. |
 | A web tool answers "Weather lookup failed." / "No web results…" | No network, or the service had no answer. | Check connectivity; the model can still say the sentence. |
-| `IllegalStateException` "no longer fits the model's context" | History plus tool results is too long. | Trim old turns; return shorter results. |
+| `IllegalStateException` "no longer fits the model's context" | The running turn with its tool results is too long by itself; older turns were already left out. | Return shorter results, or load with a larger `n_ctx`. |
 | A phone tool returns `{"ok":false,…}` | No context registered, or no app handles the action. | Call `TheStageAI.registerContext(context)`; check the device has the app. |
 
 ## Singleton API (`TheStageAI`)

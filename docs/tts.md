@@ -6,7 +6,9 @@ Two public pipelines:
 - **`NeuTTSMultilingual`** — Qwen3-based, 9 languages.
 - **`NeuTTS`** (nano) — phoneme-based, English only.
 
-Phonon and Pocket TTS have their own page: [phonon.md](./phonon.md).
+Phonon and Pocket TTS have their own page: [phonon.md](./phonon.md);
+Qwen3-TTS too: [qwen3_tts.md](./qwen3_tts.md), and NeuTTS Mini 1,
+with voice cloning: [neutts_mini.md](./neutts_mini.md).
 
 ## Models
 
@@ -15,8 +17,9 @@ Phonon and Pocket TTS have their own page: [phonon.md](./phonon.md).
 | `TheStageAI/neutts-nano-multilingual` | `NeuTTSMultilingual` | the 9 [languages](#voices-and-languages) | yes |
 | `TheStageAI/neutts-multilingual` | `NeuTTSMultilingual` | the 9 [languages](#voices-and-languages) | yes |
 | `TheStageAI/neutts` | `NeuTTS` (nano) | English | no |
+| `TheStageAI/NeuTTS-2E` | `NeuTTSMultilingual` | English, with [emotions](#emotions-neutts-2e) | no |
 
-All three are `model_type` `neutts`; the SDK picks the pipeline from
+All four are `model_type` `neutts`; the SDK picks the pipeline from
 the bundle. `neutts-nano-multilingual` is the smaller, faster
 multilingual model and the one the example apps load; the examples on
 this page use `neutts-multilingual`, and every call works the same on
@@ -117,6 +120,10 @@ final sampleRate = result[0]['sample_rate'] as int; // 24000
 | output `NeuTTSResult.audio_duration` | `Double` | Seconds of audio. |
 | output `NeuTTSResult.rtf` | `Double` | Real-time factor (duration / wall time). |
 | output `NeuTTSResult.tokens_per_second` | `Double` | Decode speed. |
+
+Text of any length works in batch `infer`. What fits one pass (at
+most about 20 s of speech) is generated in one go; longer text is
+split at sentences, as in a stream, and joined.
 
 ## Streaming
 
@@ -283,11 +290,14 @@ Three knobs pick what the model speaks with:
   `voice.json`** (yours, or a downloaded one). It wins over
   `voice_id`. An empty value is ignored.
 - **`language`** switches the language while keeping the speaker.
+  It takes the English name or the ISO 639-1 code (`german`, `de`).
 
 **Flutter** — pick the voice at load. A request can also carry
-`voice_id` (and, on the multilingual bundles, `language`) in
-`input_json` to speak that one request with another voice. To change
-`voice_dir`, stop and start again:
+`voice_id` and, on the multilingual bundles, `language` in
+`input_json`. The voice stays for the next requests, until one names
+another. A request's `language` ends with it: the next request
+without one speaks the `language` of the config again, or the voice's
+own. To change `voice_dir`, stop and start again:
 
 ```dart
 await TheStageFlutterSDK.stop_model(model_name: 'tts');
@@ -337,6 +347,96 @@ different format.
 > Inside the Voice Agent the same knobs are `tts_voice`,
 > `tts_voice_dir` and `tts_language` in the config, and
 > `agent.set_voice(...)` at runtime — see [Voice Agent](./voice_agent.md#voices).
+
+## Emotions (NeuTTS-2E)
+
+`TheStageAI/NeuTTS-2E` speaks English in one of seven emotions:
+`neutral`, `angry`, `disgusted`, `fearful`, `happy`, `sad` and
+`surprised`. It ships four voices: `emily`, `paul`, `sophie` and
+`steven`. The `start_model` result lists the emotions the model takes
+in `emotions` (`neutral` is implied and not listed); the other
+bundles return no `emotions`.
+
+An emotion can be set in three places. The most specific one wins:
+
+- **`config["emotion"]` at `start_model`** is the default for every
+  request that names none.
+- **`input_json["emotion"]`** on `infer` / `infer_stream` speaks that
+  one request with that emotion.
+- **`emotion` on `open_tts_streamer`** covers every sentence pushed
+  into that streamer.
+
+Leaving the emotion unset (or empty) uses the default; `"neutral"`
+speaks without one. Names are not case-sensitive. A name the model
+does not take is an error, not neutral speech: an unknown default
+fails `start_model`, an unknown per-request emotion fails that
+request, and any emotion other than `neutral` on a model without
+emotions (the other NeuTTS bundles, Phonon, Pocket TTS, Qwen3-TTS)
+fails too: at `start_model`, on the request, or at `open_tts_streamer`.
+
+**Kotlin:**
+
+```kotlin
+TheStageAI.start_model(
+    model_name = "tts",
+    engines_path = "TheStageAI/NeuTTS-2E",
+    config = mapOf("voice_id" to "emily", "emotion" to "happy"),
+)
+
+// The default emotion (happy).
+TheStageAI.infer(
+    model_name = "tts",
+    input_json = mapOf("text" to "We won the match!"),
+)
+// One request in another emotion.
+TheStageAI.infer(
+    model_name = "tts",
+    input_json = mapOf(
+        "text" to "I can't find my keys.",
+        "emotion" to "fearful",
+    ),
+)
+// A push streamer in one emotion.
+val streamer = TheStageAI.open_tts_streamer(
+    model_name = "tts",
+    emotion = "sad",
+)
+```
+
+A `NeuTTSMultilingual` you construct yourself takes the same default
+as `emotion = ...` in its constructor, and per call as `emotion` on
+`generate`, `synthesize_stream` and `open_tts_streamer`; its
+`emotions` property lists what the bundle takes.
+
+**Flutter:**
+
+```dart
+final status = await TheStageFlutterSDK.start_model(
+  model_name: 'tts',
+  engines_path: 'TheStageAI/NeuTTS-2E',
+  config: {'voice_id': 'emily', 'emotion': 'happy'},
+);
+final emotions = (status['emotions'] as List?)?.cast<String>();
+
+await TheStageFlutterSDK.infer(
+  model_name: 'tts',
+  input_json: {'text': "I can't find my keys.", 'emotion': 'fearful'},
+);
+
+// A push stream in one emotion: pass it when opening the stream.
+final stream = TheStageFlutterSDK.infer_stream(
+  model_name: 'tts',
+  input_json: {'stream_mode': 'push', 'emotion': 'sad'},
+  stream_id: 'tts-utterance-1',
+);
+```
+
+`TTSController.startStream(text, emotion: 'happy')` does the same for
+apps built on the bundled controller.
+
+NeuTTS-2E runs on the NPU only and has no CPU bundle. On a phone
+whose NPU cannot run it, `start_model` fails with an error that says
+so, rather than starting a slower path.
 
 ## Custom Voices
 

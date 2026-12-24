@@ -37,6 +37,15 @@ enum ASREndpointCommit { NONE, AGREED_PREFIX, FULL_HYPOTHESIS }
 
 enum ASRConfirmationScope { SEGMENT_FIRST, WORDS_ONLY }
 
+/// Transcript style of a model trained to produce more than one.
+enum ASRTranscriptMode {
+  /// What was said, with fillers, repetitions and false starts.
+  VERBATIM,
+
+  /// The same speech without them.
+  CLEAN,
+}
+
 class ASRGenerationConfig {
   static const List<String> field_names = [
     'language',
@@ -48,6 +57,8 @@ class ASRGenerationConfig {
     'decoder_prefix_text',
     'language_detection',
     'overlap',
+    'keywords',
+    'transcript_mode',
   ];
 
   final String language;
@@ -59,6 +70,19 @@ class ASRGenerationConfig {
   final bool language_detection;
   final double overlap;
 
+  /// Words and names the model should spell as written when it hears
+  /// them. Sent with every window and every streaming pass, in front of
+  /// any [context_text]. Order is priority: entries that do not fit the
+  /// prompt are dropped from the end. An entry with a comma reads as two
+  /// entries. Models that cannot read a list refuse a non-empty one
+  /// (`KEYWORDS_UNSUPPORTED`).
+  final List<String> keywords;
+
+  /// Transcript style, for a model that offers more than one; `null` is
+  /// the model's default. Other models refuse a value
+  /// (`TRANSCRIPT_MODE_UNSUPPORTED`).
+  final ASRTranscriptMode? transcript_mode;
+
   const ASRGenerationConfig({
     this.language = 'en',
     this.timestamps = ASRTimestampMode.WORD,
@@ -68,6 +92,8 @@ class ASRGenerationConfig {
     this.context_text = '',
     this.language_detection = false,
     this.overlap = 0.2,
+    this.keywords = const [],
+    this.transcript_mode,
   });
 
   Map<String, dynamic> to_json() => {
@@ -79,6 +105,8 @@ class ASRGenerationConfig {
         'context_text': context_text,
         'language_detection': language_detection,
         'overlap': overlap,
+        if (keywords.isNotEmpty) 'keywords': keywords,
+        if (transcript_mode != null) 'transcript_mode': transcript_mode!.name,
       };
 }
 

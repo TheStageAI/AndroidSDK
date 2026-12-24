@@ -381,14 +381,15 @@ from the NPU. Some sub-modules are pinned per the bundle's
 | `llm_model_type` | String? | `null` | Kotlin only. `llm` or `gemma4-vl`; `null` = `gemma4-vl` when the SDK pins `llm` as Gemma 4, else `llm` |
 | `llm_revision` | String | `""` | Local LLM commit; empty = the pinned commit. Leave it empty |
 | `llm_n_ctx` | Int | `0` | Local LLM context in tokens, as `start_model`'s `n_ctx` ([LLM context size](./llm.md#context-size-n_ctx)); `0` = the bundle's. A value above the model's largest opens with the largest. Memory grows with the conversation, not with this value |
+| `speculative_decoding` | Boolean? | `null` | Local LLM: `true` decodes with the bundle's drafter (several tokens per step), `false` decodes plain, `null` = the bundle's choice. A bundle without a drafter decodes plain whatever the value |
 | `llm_model` | String | `"gpt-4o-mini"` | Remote model id |
 | `llm_endpoint` | String | OpenAI chat-completions | Remote endpoint URL |
 | `llm_api_key` | String | `""` | Remote API key |
 | `llm_provider_override` | `LlmProvider?` | `null` | Kotlin only. Inject a custom / mock provider (overrides the above) |
 | `system_prompt` | String | `DefaultTools.voice_system_prompt` | Prepended as a system message. The default is a short spoken assistant that knows when and how to use [tools](#tools). |
 | `llm_tools` | String | `"voice"` | Built-in [tools](#tools) of the on-device LLM: `voice`, `web`, `phone` or `none` |
-| `tools` | `List<Tool>?` | `null` | Kotlin only: your own tools for the on-device LLM; replaces the `llm_tools` preset |
-| `unspoken_tags` | `List<String>` | `[]` | Kotlin only. Reply text between `<tag>` and `</tag>` for these tag names (`"*"`: any tag) is kept in the reply and not spoken, e.g. a drafted email in `<email>`. Those tags are not spoken either |
+| `tools` | `List<Tool>?` | `null` | Your own [tools](#tools) for the on-device LLM; replaces the `llm_tools` preset. Flutter: `start(tools: [TSAgentTool(...)])` |
+| `unspoken_tags` | `List<String>` | `[]` | Reply text between `<tag>` and `</tag>` for these tag names (`"*"`: any tag) is kept in the reply and not spoken, e.g. a drafted email in `<email>`. Those tags are not spoken either |
 | `max_tokens` | Int | 256 | Generation cap |
 | `temperature` | Double | 0.7 | Sampling temperature |
 | `chat_memory` | `ChatMemory` | `SlidingWindowMemory(max_turns = 10)` | Kotlin only. History strategy |
@@ -583,6 +584,25 @@ it runs (Android shows them as the in-call volume). The SDK widens
 that range so the lowest steps are quiet. The media volume does not
 affect the agent.
 
+### Audio input and output
+
+The agent listens on the microphone and speaks through the speaker. To
+run it from recorded audio instead (scripted checks, tests), replace
+either side:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `audio_source` | `AudioSource?` | `null` | Kotlin: your own source of 16 kHz mono frames. Flutter: `{'kind': 'file', 'path': …, 'lead_ms': …}` plays a WAV file (16-bit PCM or 32-bit float, any rate, mixed to mono) to the agent in real time after `lead_ms` of silence, then silence |
+| `audio_sink` | `AudioSink?` | `null` | Kotlin: your own sink for 24 kHz mono speech. Flutter: `{'kind': 'file', 'path': …}` writes the speech to a WAV file (mono, 24 kHz) instead of playing it; the file is rewritten after every spoken turn, and a barge-in cuts it where playback would have stopped |
+
+```dart
+await agent.start(config: {
+  ...agentConfig,
+  'audio_source': {'kind': 'file', 'path': '${dir.path}/question.wav'},
+  'audio_sink': {'kind': 'file', 'path': '${dir.path}/answer.wav'},
+});
+```
+
 ### Wake-word standby
 
 When `wake_word` is set, the orchestrator's resting state is
@@ -670,7 +690,11 @@ launch {
 }
 ```
 
-**Flutter.** Choose a built-in preset; custom tools are Kotlin only.
+**Flutter.** Choose a built-in preset with `llm_tools`, or pass your
+own tools to `start(tools: ...)`. A `TSAgentTool`'s handler runs in
+Dart and returns the text the model reads; like Kotlin's `tools`, they
+replace the preset. A handler that throws answers the model with an
+error, so the agent can still reply.
 
 ```dart
 await agent.start(config: {
@@ -680,6 +704,24 @@ await agent.start(config: {
   // voice (default) | web | phone | none
   'llm_tools': 'web',
 });
+
+// Or your own tools:
+await agent.start(
+  config: {...agentConfig, 'llm_provider': 'local',
+           'llm': 'TheStageAI/LFM2.5-1.2B'},
+  tools: [
+    TSAgentTool(
+      name: 'order_status',
+      description: 'Look up an order by its id.',
+      parameters: {
+        'type': 'object',
+        'properties': {'order_id': {'type': 'string'}},
+        'required': ['order_id'],
+      },
+      handler: (args) => orders.statusJson(args['order_id'] as String),
+    ),
+  ],
+);
 agent.events.listen((e) {
   if (e['kind'] == 'tool_started') chip.show(e['name'] as String);
   if (e['kind'] == 'tool_ended') chip.hide();

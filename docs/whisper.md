@@ -1,6 +1,7 @@
 # Whisper ASR (Speech-to-Text)
 
-On-device speech recognition using Whisper (large-v3-turbo). The ASR
+On-device speech recognition using TheWhisper Large V3 Turbo
+(`thewhisper-large-v3-turbo`). The ASR
 pipeline handles mel-spectrogram, encoder and decoder, with automatic
 VAD chunking and long-audio stitching. The encoder and decoder run on
 the Hexagon NPU through TheStage's own NPU runtime.
@@ -57,7 +58,7 @@ print(result.text);
 `TheStageAI.infer` / `TheStageFlutterSDK.infer` on a Whisper model take
 `audio` plus the `ASRGenerationConfig` keys (`language`, `timestamps`,
 `max_new_tokens`, `return_tokens`, `text_context`, `context_text`,
-`language_detection`, `overlap`; see [asr.md](./asr.md#transcribe-audio)).
+`language_detection`, `overlap`, `keywords`; see [asr.md](./asr.md#transcribe-audio)).
 A payload without `timestamps` gets `WORD`. With `vad_model_name` (a
 started Silero VAD) the Flutter call runs through `ASREngine(stt, vad)`.
 

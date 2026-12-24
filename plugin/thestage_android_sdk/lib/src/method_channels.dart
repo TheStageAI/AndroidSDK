@@ -33,6 +33,7 @@ class MethodChannels {
   static const String asrEngineVADProbabilities =
       'thestage_android_sdk/asr_engine_vad_probabilities';
   static const String logs = 'thestage_android_sdk/logs';
+  static const String npuSession = 'thestage_android_sdk/npu_session';
 }
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,13 @@ class MethodRoute {
   static const String repairModel = 'repair_model';
   static const String maintainModels = 'maintain_models';
   static const String resetModels = 'reset_models';
+
+  // Voices cloned on the device.
+  static const String cloneVoice = 'clone_voice';
+  static const String clonedVoices = 'cloned_voices';
+  static const String deleteClonedVoice = 'delete_cloned_voice';
+  static const String renameClonedVoice = 'rename_cloned_voice';
+  static const String importVoice = 'import_voice';
 
   static const String infer = 'infer';
   static const String startStream = 'start_stream';
@@ -119,4 +127,6 @@ class MethodRoute {
   static const String androidCheckModelAvailability =
       'check_model_availability';
   static const String androidCancelStartModel = 'cancel_start_model';
+  static const String androidNpuSessionState = 'npu_session_state';
+  static const String androidDebugEndNpuSession = 'debug_end_npu_session';
 }

@@ -20,7 +20,7 @@ a live session and get captions while the user is still talking.
 - **Or you keep your audio pipeline**: push 16 kHz frames into an
   `ASRStream` from any source.
 - **Word timestamps** for seeking and highlighting (measured on
-  Whisper, estimated on Qwen3-ASR).
+  Whisper, Parakeet and Cohere Transcribe, estimated on Qwen3-ASR).
 - **Language detection**: `language: 'auto'`.
 
 ## Supported models
@@ -29,17 +29,22 @@ a live session and get captions while the user is still talking.
 |---|---|---|---|
 | TheWhisper Large V3 Turbo | `TheStageAI/thewhisper-large-v3-turbo` | NPU | 10 s |
 | Qwen3-ASR 0.6B | `TheStageAI/Qwen3-ASR-0.6B` | NPU | 30 s |
+| Parakeet-TDT 0.6B v3 | `TheStageAI/parakeet-tdt-0.6b-v3` | NPU (encoder), CPU (decoder) | 15 s |
+| Cohere Transcribe 2.0 Nano | `TheStageAI/cohere-transcribe-2.0-nano` | NPU (word times: CPU) | 10 s / 30 s |
 
-| Feature | TheWhisper turbo | Qwen3-ASR 0.6B |
-|---|---|---|
-| Batch `infer` | yes | yes |
-| Live captions (`ASRStream`, `TSASREngine`) | yes, sentence-level commits (`THESTAGE_V5`) | yes, agreed-prefix commits (`NAIVE`) |
-| Word timestamps | yes, measured from the decoder's cross attention | yes, estimated (spread evenly over the window) |
-| Language | ISO code, or `auto` | 30 ISO codes, or `auto` (the default) |
-| Long audio | 10 s windows, stitched | 30 s windows, stitched |
+| Feature | TheWhisper turbo | Qwen3-ASR 0.6B | Parakeet-TDT 0.6B v3 | Cohere Transcribe 2.0 Nano |
+|---|---|---|---|---|
+| Batch `infer` | yes | yes | yes | yes |
+| Live captions (`ASRStream`, `TSASREngine`) | yes, sentence-level commits (`THESTAGE_V5`) | yes, agreed-prefix commits (`NAIVE`) | yes, agreed-prefix commits (`NAIVE`) | yes, sentence-level commits (`THESTAGE_V5`) |
+| Word timestamps | yes, measured from the decoder's cross attention | yes, estimated (spread evenly over the window) | yes, measured (the decoder's frame of each piece) | yes, measured (the model's alignment heads) |
+| Language | ISO code, or `auto` | 30 ISO codes, or `auto` (the default) | 25 ISO codes, or `auto` (the default); no language reported | 14 ISO codes, or `auto` (the default); no language reported with `auto` |
+| Transcript mode | one style | one style | one style | `VERBATIM` (default) or `CLEAN` |
+| Long audio | 10 s windows, stitched | 30 s windows, stitched | 15 s windows, stitched | 30 s windows, stitched |
 
 Model-specific details (bundle, placement, load progress) are on
-[whisper.md](./whisper.md) and [qwen3_asr.md](./qwen3_asr.md). Speech detection uses Silero VAD
+[whisper.md](./whisper.md), [qwen3_asr.md](./qwen3_asr.md),
+[parakeet.md](./parakeet.md) and
+[cohere_transcribe.md](./cohere_transcribe.md). Speech detection uses Silero VAD
 (`TheStageAI/silero-vad`, [vad.md](./vad.md)).
 
 ## Quick start
@@ -246,9 +251,77 @@ result of `infer`.
 | `overlap` | `0.2` | Share of a window reused by the next one, `0` to `< 1`. `0` decodes every sample once and can lose a word that straddles a cut. |
 | `max_new_tokens` | unset | Cap on decode per window. Unset follows the audio length. |
 | `return_tokens` | `false` | Include token IDs in the result. |
-| `text_context` | `NONE` | `SUBMITTED` puts `context_text` into the decode prompt. |
+| `text_context` | `NONE` | `SUBMITTED` puts `context_text` into the decode prompt. TheWhisper with a bundle that supports it; otherwise `TEXT_CONTEXT_UNSUPPORTED`. |
 | `context_text` | `''` | Text already final before this audio (with `text_context: SUBMITTED`). |
 | `language_detection` | `false` | Omit the language hint and report the language the model predicts. |
+| `keywords` | `[]` | Words and names to spell as written when they are heard. See [Keywords](#keywords). |
+| `transcript_mode` | unset | `VERBATIM` or `CLEAN`, on a model that offers both styles. Unset is the model's default. See [Transcript mode](#transcript-mode). |
+
+### Keywords
+
+`keywords` gives the model the names and terms your users say,
+spelled the way you want them written:
+
+```dart
+const config = ASRGenerationConfig(
+  keywords: ['Kubernetes', 'Siobhan', 'TheStage AI', 'NPU'],
+);
+```
+
+- The list is fixed for the request: every window of a file and every
+  pass of a live session sees it, in front of any `context_text`. It
+  works with or without `text_context`.
+- Order is priority. Entries are trimmed, and empty and repeated ones
+  dropped. The model reads whole entries from the start of the list
+  while they fit its keyword tokens (TheWhisper: 64, about 20 to 25
+  short terms); entries that do not fit are dropped from the end.
+  That is not an error: the SDK logs how many it kept.
+- An entry with a comma reads as two entries.
+- Keep the list to the current conversation's topic: entries that are
+  never said cost a little accuracy, and every entry adds decode
+  time.
+- The keywords make the model more likely to write them. They are
+  hints, not a closed vocabulary: words outside the list still come
+  out as heard.
+- TheWhisper reads the list, with a bundle that supports it (the same
+  bundles that take `text_context: SUBMITTED`). Other models, and
+  earlier TheWhisper bundles, throw `KEYWORDS_UNSUPPORTED` on a
+  non-empty list.
+
+On Kotlin, check before you send a list:
+`capabilities.keywords` says whether the loaded model reads one,
+`capabilities.keyword_token_limit` gives its keyword tokens (0 when
+it reads none), and `keyword_fit(list)` on the `ASRPipeline` or the
+`ASREngine` tells how many entries of your list it keeps
+(`ASRKeywordFit`: `given`, `kept`, `tokens`, `limit`).
+
+### Transcript mode
+
+Some models are trained to write the same speech in two styles, and
+`transcript_mode` picks one:
+
+| Value | Transcript |
+|---|---|
+| `VERBATIM` | What was said, with fillers, repetitions and false starts. |
+| `CLEAN` | The same speech without them. |
+
+```dart
+const config = ASRGenerationConfig(
+  transcript_mode: ASRTranscriptMode.CLEAN,
+);
+```
+
+- Leave it unset for the model's own default style. Every model
+  accepts an unset mode.
+- A model lists the styles it offers in
+  `capabilities.transcript_modes` (Kotlin); the list is empty on a
+  model with one fixed style. Of the models in
+  [Supported models](#supported-models), Cohere Transcribe offers
+  both (`VERBATIM` by default); the others have one fixed style.
+- A mode the model does not list throws
+  `TRANSCRIPT_MODE_UNSUPPORTED` before any decode.
+- The mode applies to every window of a long file and every step of
+  a live session.
 
 ## Live captions
 
@@ -407,7 +480,10 @@ seconds from the start of the audio. Whisper's times are measured: the
 decoder's alignment heads' cross attention is aligned to the audio
 frames, per window, then mapped onto the whole clip. Qwen3-ASR's times
 are estimated: each window's words are spread evenly over it
-(`ASRCapabilities.measured_word_times` is `false`). Build rows from
+(`ASRCapabilities.measured_word_times` is `false`). Parakeet's and
+Cohere Transcribe's are measured too (see
+[parakeet.md](./parakeet.md#word-timestamps) and
+[cohere_transcribe.md](./cohere_transcribe.md#word-timestamps)). Build rows from
 `result.words`, not by splitting `result.text`.
 
 ```dart
@@ -500,7 +576,7 @@ loaded model; most apps never set it. Every field is an override.
 
 | Algorithm | Behaviour |
 |---|---|
-| `THESTAGE_V5` | Whisper's default. Needs measured word times. Commits a sentence at a time, so punctuation and casing are right and text does not flicker. |
+| `THESTAGE_V5` | Whisper's and Cohere Transcribe's default. Needs measured word times. Commits a sentence at a time, so punctuation and casing are right and text does not flicker. |
 | `NAIVE` | Qwen3-ASR's default; runs on any model. Commits the longest prefix that repeated decodes agree on; more rewriting on screen. A turn ends after 3.5 s of silence. |
 | `THESTAGE_V6` | Opt-in sentence-cut preview policy. |
 | `THESTAGE_V5_5` | The V5 ladder with a faster first pass and fewer confirmations. |

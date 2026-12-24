@@ -12,7 +12,7 @@ path.
 
 | | |
 |---|---|
-| **Version** | **`1.2.0`** — pin this tag (`ref: v1.2.0`); do not float |
+| **Version** | **`1.3.0`** — pin this tag (`ref: v1.3.0`); do not float |
 | **Platform** | Android, `minSdk 28`, `compileSdk 35`, **arm64-v8a** only |
 | **Backend** | Hexagon NPU (TheStage NPU runtime); ONNX Runtime on the CPU for the small models and for a model's portable CPU build |
 | **Token** | one online check per process (cached in-memory); a fresh launch re-validates online |
@@ -26,6 +26,7 @@ path.
 - [Use the SDK in your own app](#use-the-sdk-in-your-own-app)
 - [Mental model](#mental-model)
 - [Contracts](#contracts)
+- [Upgrading from 1.2.x](#upgrading-from-12x)
 - [Upgrading from 1.1.x](#upgrading-from-11x)
 - [Upgrading from 1.0.x](#upgrading-from-10x)
 - [Documentation map](#documentation-map)
@@ -36,7 +37,7 @@ path.
 
 - `RELEASE.md` — what's new and the AAR checksum.
 - `TheStageCore.aar` — pre-built SDK binary (inference engine, license
-  gate, the NPU runtime and its DSP modules). Opaque; you link it, you
+  gate, the NPU runtime and its modules). Opaque; you link it, you
   don't build it. It compiles against the stock ONNX Runtime
   (`com.microsoft.onnxruntime:onnxruntime-android:1.27.0` from Maven
   Central), which your app declares.
@@ -51,18 +52,39 @@ path.
   graph nodes + ephemeral VLM captions + screen recording (Flutter).
 - `examples/tutor_small_llms/` — a small LLM turns a receipt, a chat or
   an SMS into structured data (Flutter).
+- `examples/tutor_semantic_search/` — search notes by meaning with
+  on-device embeddings, stored in SQLite next to each note (Flutter +
+  Kotlin).
+- `examples/tutor_support_assistant/` — an in-app support chat: an
+  on-device LLM with tools behind a small reference gateway, refunds
+  only as drafts the user confirms (Flutter + Kotlin).
 - `examples/engine_bench/` — on-device LLM / TTS / ASR / VLM benchmark
   with JSON export (Flutter).
+- `examples/tutor_voice_assistant/` — hands-free cooking mode: a voice
+  agent with three app functions as tools (Flutter + Kotlin).
+- `examples/tutor_language_tutor/` — a daily speaking drill with an
+  on-device tutor that corrects one mistake at a time (Flutter).
+- `examples/tutor_read_aloud/` — listen mode for a news article:
+  sentence by sentence, highlighted, numbers read right (Flutter +
+  Kotlin).
+- `examples/tutor_dictation/` — live dictation into a text field
+  (Flutter + Kotlin).
+- `examples/tutor_smart_dictation/` — dictation that a small LLM
+  cleans up, sentence by sentence (Flutter + Kotlin).
+- `examples/tutor_meeting_notes/` — a meeting recording to a recap with
+  speakers and next steps (Flutter + Kotlin).
+- `examples/tutor_visit_note/` — a visit note drafted from a recording,
+  with unsupported lines flagged (Flutter + Kotlin).
 - `docs/` — per-pipeline reference guides.
 - `scripts/setup.sh` — one-time host setup (AAR symlinks + secrets
   bootstrap for the Flutter examples).
-- `VERSION` — the SDK line this checkout ships (`1.2.0`).
+- `VERSION` — the SDK line this checkout ships (`1.3.0`).
 
 ---
 
 ## Capabilities & model fleet
 
-Everything below is the **`1.2.0`** fleet. Pass the HF id as
+Everything below is the **`1.3.0`** fleet. Pass the HF id as
 `engines_path`; the SDK downloads and caches it on first start and
 resolves the `model_type` from the repo id, so you pass `model_type`
 only for a local bundle. `model_name` is your own handle for the
@@ -74,8 +96,13 @@ loaded model.
 | VLM | `TheStageAI/LFM2.5-VL-450M` · `LFM2.5-VL-1.6B` · `gemma-4-E2B-it` | `lfm2-vl` · `gemma4-vl` | images + prompt → text, see [vlm.md](./docs/vlm.md) |
 | ASR | `TheStageAI/thewhisper-large-v3-turbo` | `whisper` | any length; SDK windows long audio; measured word timestamps, see [asr.md](./docs/asr.md) |
 | ASR | `TheStageAI/Qwen3-ASR-0.6B` | `qwen3-asr` | 30 languages; estimated word times, see [qwen3_asr.md](./docs/qwen3_asr.md) |
+| ASR | `TheStageAI/parakeet-tdt-0.6b-v3` | `thestage_asr` | 25 European languages; measured word times; encoder on the NPU, decoder on the CPU, see [parakeet.md](./docs/parakeet.md) |
+| ASR | `TheStageAI/cohere-transcribe-2.0-nano` | `thestage_asr` | 14 languages; measured word times; verbatim or clean transcripts, see [cohere_transcribe.md](./docs/cohere_transcribe.md) |
 | TTS | `TheStageAI/neutts-nano-multilingual` · `neutts-multilingual` · `neutts` | `neutts` | 9 languages (`neutts` is English-only), see [tts.md](./docs/tts.md) |
+| TTS | `TheStageAI/NeuTTS-2E` | `neutts` | English in 7 emotions, 4 voices; NPU only, see [tts.md](./docs/tts.md#emotions-neutts-2e) |
+| TTS | `TheStageAI/neutts-mini-1` | `neutts` | 8 languages, 6 voices, voice cloning on the device; NPU or CPU, see [neutts_mini.md](./docs/neutts_mini.md) |
 | TTS | `TheStageAI/phonon-31m-en` · `pocket-tts-18m-en` · `pocket-tts-100m-{fr,de,it,es,pt,nl,ja,zh,ko,hi,pl,tr,el,ru}` | `phonon` · `pocket-tts` | English; French, German, Italian, Spanish, Portuguese, Dutch, Japanese, Chinese, Korean, Hindi, Polish, Turkish, Greek, Russian, see [phonon.md](./docs/phonon.md) |
+| TTS | `TheStageAI/Qwen3-TTS-12Hz-0.6B-Base` | `qwen3-tts` | 14 voices: English, French, German, Italian, Portuguese, Russian, Spanish, see [qwen3_tts.md](./docs/qwen3_tts.md) |
 | VAD | `TheStageAI/silero-vad` | `silero-vad` | 512-sample chunks @ 16 kHz |
 | Turn detect | `TheStageAI/smart-turn-v3` | `smart-turn` | DNN end-of-turn; used by the voice agent |
 | Speaker ID | `TheStageAI/speaker-id-v2` | `speaker-id` | 192-d embedding, 2 s window |
@@ -126,7 +153,7 @@ remote LLM provider). See each example's `README.md` for app-specific notes.
 |-------------|---------|-------|
 | Android device | Android 9 (API 28) | physical Qualcomm Snapdragon, arm64-v8a |
 | Android SDK (compile) | API 35 | |
-| Flutter (only for the Flutter examples) | 3.38 | with Dart 3.10.7+ (the voice-agent examples need it; the plugin alone needs Dart 3.5) |
+| Flutter (only for the Flutter examples) | 3.38 | with Dart 3.10.7+ (the voice-agent examples need it; the plugin alone needs Dart 3.5); an app on Android Gradle Plugin 9 needs Flutter 3.50+ |
 | JDK | 17 | |
 | ONNX Runtime | 1.27.0 | `com.microsoft.onnxruntime:onnxruntime-android:1.27.0` from Maven Central; your app module declares it, Flutter or native (see below) |
 
@@ -152,7 +179,7 @@ dependencies:
     git:
       url: https://github.com/TheStageAI/AndroidSDK.git
       path: plugin/thestage_android_sdk
-      ref: v1.2.0
+      ref: v1.3.0
 ```
 
 The plugin declares the prebuilt AAR `compileOnly`, so your **app
@@ -224,11 +251,20 @@ android {
 }
 ```
 
-The NPU runtime's DSP modules load from an APK only when they are
-extracted at install time, so set `android:extractNativeLibs="true"`
-on your `<application>` (or `useLegacyPackaging = true` in the
-`jniLibs` packaging block). Then drive the singleton from Kotlin —
-register the app `Context` once, then initialize with your token:
+Native-library packaging needs no setting. The NPU runtime opens
+its modules as files on disk; when the app keeps its native
+libraries inside the APK (the Android Gradle Plugin default), the
+SDK copies those modules once into app-private storage (about
+6 MB) on the first NPU model load, and again after an app update.
+That copy needs the `Context` from `registerContext`. Optional: set
+`jniLibs.useLegacyPackaging = true` in the packaging block to
+extract the libraries on install and skip the copy.
+
+Release builds with R8 (minification) need no rules of yours: the
+AAR carries its own consumer rules.
+
+Then drive the singleton from Kotlin — register the app `Context`
+once, then initialize with your token:
 
 ```kotlin
 // Once, at app start (e.g. Application.onCreate).
@@ -358,6 +394,30 @@ Both surfaces use the same `model_name` strings and the same
 
 ---
 
+## Upgrading from 1.2.x
+
+- Move the dependency to `ref: v1.3.0`.
+- Some results change: embeddings of texts over 2048 tokens (index
+  them again), chats over the context (the oldest turns are left
+  out), and inference on an unloaded NeuTTS or Whisper component (an
+  error). [RELEASE.md](./RELEASE.md#behaviour-changes) has the full
+  list.
+- Multilingual NeuTTS: a `language` in a request no longer stays for
+  the next ones. Send it with each request, or set it at load.
+- TheWhisper downloads its new build (v3) once, on the first load
+  after the upgrade; every other model keeps its revision.
+- TTS text can sound different: numbers, dates, units, names,
+  initials, hyphenated words and quotes are read more as a speaker
+  of the language would.
+- Voice cloning is new (NeuTTS Mini 1). A cloned voice is refused by
+  a model with other weights: keep the recording and its transcript
+  to clone the voice again.
+- An app that pins an earlier TheWhisper revision and sets
+  `text_context: SUBMITTED` now gets `TEXT_CONTEXT_UNSUPPORTED`;
+  drop the override to use the pinned build.
+- `jniLibs.useLegacyPackaging = true` is now optional; keep it to
+  extract the libraries on install and skip the one-time copy.
+
 ## Upgrading from 1.1.x
 
 - Remove the Qualcomm QNN runtime dependency (group
@@ -433,8 +493,12 @@ Both surfaces use the same `model_name` strings and the same
 | [asr.md](./docs/asr.md) | ASR API: clips, live captions, word timestamps, speakers |
 | [whisper.md](./docs/whisper.md) | The Whisper bundle: windows, VAD chunking |
 | [qwen3_asr.md](./docs/qwen3_asr.md) | The Qwen3-ASR bundle: 30 languages, estimated word times |
+| [parakeet.md](./docs/parakeet.md) | The Parakeet bundle: 25 European languages, measured word times |
+| [cohere_transcribe.md](./docs/cohere_transcribe.md) | The Cohere Transcribe bundle: 14 languages, measured word times, transcript mode |
 | [vlm.md](./docs/vlm.md) | On-device image + prompt → text |
-| [tts.md](./docs/tts.md) | NeuTTS voices + streaming (multilingual and English nano) |
+| [tts.md](./docs/tts.md) | NeuTTS voices + streaming (multilingual, English nano, NeuTTS-2E emotions) |
+| [neutts_mini.md](./docs/neutts_mini.md) | NeuTTS Mini 1: 8 languages, 6 voices, voice cloning |
+| [qwen3_tts.md](./docs/qwen3_tts.md) | Qwen3-TTS: 14 voices in 7 languages, voice packs |
 | [phonon.md](./docs/phonon.md) | Phonon and Pocket TTS: 15 languages, voice folders |
 | [vad.md](./docs/vad.md) | Silero chunk contract |
 | [streaming.md](./docs/streaming.md) | Back-pressure, sentence segmentation |
@@ -457,13 +521,13 @@ Both surfaces use the same `model_name` strings and the same
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | `Token validation failed` at first start | Missing / bad token, or offline on first run | Pass a valid token; be online for the one-time check |
-| FastRPC / NPU skel won't load in a native app | `.so` compressed in the APK | Set `android:extractNativeLibs="true"` |
+| An NPU model fails to load, saying its NPU modules could not be found | The SDK could not copy its NPU libraries out of the APK; the message says why | Call `TheStageAI.registerContext(context)` before the first load, free storage, or set `jniLibs.useLegacyPackaging = true` |
 | Duplicate `libc++_shared.so` at merge | The core and another native dependency both ship it | Add the `jniLibs.pickFirsts` block above |
 | First infer very slow | HF download | Wait for `ready`; later runs use the cache |
 | Load fails naming the chip and what the repo publishes | `device` asks for a build the model does not publish for this phone | Leave `device` unset for the best available build |
 | Phone runs low on storage | Models stay in app storage until removed | `remove_model` for one model, `maintain()` for what nothing uses |
 | Flutter audio glitches / NaNs | `Float64List` or wrong rate | Use `Float32List`; match the audio table above |
-| Flutter git dependency won't resolve | Floating ref | Pin `ref: v1.2.0` |
+| Flutter git dependency won't resolve | Floating ref | Pin `ref: v1.3.0` |
 
 ---
 

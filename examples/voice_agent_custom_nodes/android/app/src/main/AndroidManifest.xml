@@ -17,7 +17,6 @@
     <application
         android:label="Custom Nodes Demo"
         android:name="${applicationName}"
-        android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher">
         <uses-native-library
             android:name="libcdsprpc.so"

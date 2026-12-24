@@ -88,7 +88,9 @@ player.stop()
 
 The player is backed by an Android `AudioTrack` in `MODE_STREAM`;
 `enqueue` is non-blocking and `drain()` (suspend) waits until
-everything queued and buffered has actually played out.
+everything queued and buffered has actually played out. The player
+keeps running after `drain()`, so you can enqueue and drain one clip
+after another; call `stop()` to release it.
 
 ### Kotlin — Push-Based (LLM → TTS)
 

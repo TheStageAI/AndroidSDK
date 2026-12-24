@@ -3,6 +3,7 @@ package ai.thestage.thestage_android_sdk.internal
 import ai.thestage.qlip.InferenceStreamChunk
 import ai.thestage.qlip.ModelManagerError
 import ai.thestage.qlip.ModelStatus
+import ai.thestage.qlip.NpuSessionLostException
 import ai.thestage.qlip.TheStageAI
 import io.flutter.plugin.common.MethodChannel
 
@@ -59,6 +60,7 @@ internal fun __encode_status(
         // The voices whose MTP draft is usable (NeuTTS
         // multilingual): an app gates its MTP toggle on it.
         status.mtp_voices?.let { put("mtp_voices", it) }
+        status.emotions?.let { put("emotions", it) }
         // LLM / VLM generation features ("mtp", "thinking"):
         // apps show a switch only for a supported one.
         status.features?.let { f ->
@@ -136,6 +138,7 @@ internal fun __chunk_to_event(
     chunk.final_text?.let { out["final_text"] = it }
     chunk.tool_calls?.let { out["tool_calls"] = it }
     chunk.thinking?.let { out["thinking"] = it }
+    chunk.dropped_messages?.let { out["dropped_messages"] = it }
     return out
 }
 
@@ -152,6 +155,22 @@ internal fun __fail(
     result: MethodChannel.Result,
     error: Exception,
 ) {
+    // A lost NPU session the SDK could not retry past.
+    // Recoverable in-process: the NPU models open again at their
+    // next call, and the app may retry.
+    if (TheStageAI.is_npu_session_lost(error)) {
+        TheStageAI.record_error(
+            error.message,
+            TheStageAI.SDK_ERROR_NPU_SESSION_LOST,
+        )
+        TheStageAI.take_error_code()   // (consumed, as below)
+        result.error(
+            TheStageAI.SDK_ERROR_NPU_SESSION_LOST,
+            error.message ?: "The NPU session was lost",
+            __npu_lost_details(error),
+        )
+        return
+    }
     // A bundle-backed model whose files are missing,
     // incomplete or unreadable (cache-wipe / partial
     // download). Surface a
@@ -159,6 +178,24 @@ internal fun __fail(
     // and reload" UI instead of a raw fault. The
     // user-facing message rides on the exception; the
     // technical cause is logged as diagnostics.
+    // No validated TheStage API token: a code per cause, so
+    // an app can tell "add the token" from "retry when online".
+    val token_kind = when (error) {
+        is ModelManagerError.TokenValidationFailed -> error.kind
+        is ai.thestage.qlip.security.TheStageSDKError
+            .NotInitialized -> error.kind
+        else -> null
+    }
+    if (token_kind != null) {
+        TheStageAI.take_error_code()
+        TheStageAI.record_error(error.message)
+        result.error(
+            token_kind.code,
+            error.message ?: "TheStage API token error",
+            null,
+        )
+        return
+    }
     if (error is ModelManagerError.ModelUnavailable) {
         TheStageAI.record_error(
             "MODEL_UNAVAILABLE: ${error.detail}",
@@ -248,7 +285,25 @@ internal fun __stream_error_payload(
     TheStageAI.take_error_code()?.let {
         payload["error_code"] = it
     }
+    // A lost NPU session the SDK could not continue past (a
+    // stream already under way, or its retry failed too).
+    if (TheStageAI.is_npu_session_lost(error)) {
+        payload.putAll(__npu_lost_details(error))
+        payload["error_code"] = TheStageAI.SDK_ERROR_NPU_SESSION_LOST
+    }
     return payload
+}
+
+/** `recoverable` and `generation` of a lost-session error. */
+internal fun __npu_lost_details(error: Throwable): Map<String, Any?> {
+    val lost = generateSequence(error) { it.cause }.take(8)
+        .filterIsInstance<NpuSessionLostException>()
+        .firstOrNull()
+    val st = TheStageAI.npu_session_state()
+    return mapOf(
+        "recoverable" to (lost?.recoverable ?: st?.recoverable ?: true),
+        "generation" to (lost?.generation ?: st?.generation ?: 0),
+    )
 }
 
 // Progress

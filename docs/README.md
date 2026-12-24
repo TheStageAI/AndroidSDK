@@ -26,16 +26,28 @@ surfaces: the native **Kotlin** singleton (`TheStageAI`) and the
   VAD, direct pipeline.
 - [Qwen3-ASR](./qwen3_asr.md) — the Qwen3-ASR bundle: 30 languages,
   language detection, estimated word times.
+- [Parakeet-TDT](./parakeet.md) — the Parakeet bundle: 25 European
+  languages, measured word times.
+- [Cohere Transcribe](./cohere_transcribe.md) — the Cohere Transcribe
+  2.0 Nano bundle: 14 languages, measured word times, verbatim or
+  clean transcripts.
 - [VLM (Vision-Language)](./vlm.md) — on-device images + prompt → text
   (LFM2.5-VL, Gemma 4), batch and streaming.
 - [NeuTTS](./tts.md) — multilingual neural TTS (9 languages, in a
-  nano and a full size) and an English-only nano, with batch +
-  push-based streaming.
+  nano and a full size), an English-only nano, and NeuTTS-2E (English
+  in seven emotions), with batch + push-based streaming.
+- [NeuTTS Mini 1](./neutts_mini.md) — Neuphonic's NeuTTS Mini 1 in 8
+  languages, six voices, and voices cloned on the device from a short
+  recording; NPU and CPU bundles.
 - [Phonon and Pocket TTS](./phonon.md) — small, fast TTS: Phonon and
   Pocket TTS in English, Pocket TTS in French, German, Italian,
   Spanish, Portuguese, Dutch, Japanese, Chinese, Korean, Hindi,
   Polish, Turkish, Greek and Russian; batch, streaming and voice
   folders.
+- [Qwen3-TTS](./qwen3_tts.md) — Qwen3-TTS 0.6B with voice packs
+  (English, French, German, Italian, Portuguese, Russian, Spanish);
+  batch, streaming and push streaming through `start_model` /
+  `infer`.
 - [VAD](./vad.md) — Silero VAD: stateful per-chunk speech detection.
 - [Streaming](./streaming.md) — TTS / LLM streaming patterns,
   back-pressure, sentence segmentation, Flutter consumers.
@@ -205,6 +217,13 @@ always go through the JSON path.
 - **Another model** (another `engines_path`, `revision` or
   `devices`): throws `ModelNameConflict`. Stop the running one
   first, or start the new one under another name.
+
+### Stopping a model that is still loading
+
+`stop_model` returns `stopped` at once and the pending
+`start_model` fails as cancelled. A native load cannot be
+interrupted: it ends on its own and is closed, and a new start of
+the name waits for that.
 
 Kotlin callers can pass `owner =` to `start_model` / `stop_model`:
 each owner holds the model separately, and it unloads when the

@@ -64,7 +64,8 @@ most recent message + code. Branch your UI on the symbolic code rather
 than parsing the message text, which may evolve across SDK versions.
 Known codes: `SDK_ERROR_INPUT_TOO_LONG`, `SDK_ERROR_SENTENCE_TOO_LONG`,
 `SDK_ERROR_LLM_GENERATE_FAILED`, `SDK_ERROR_LLM_LOAD_FAILED`,
-`SDK_ERROR_MODEL_UNAVAILABLE`, `SDK_ERROR_INSUFFICIENT_STORAGE`.
+`SDK_ERROR_MODEL_UNAVAILABLE`, `SDK_ERROR_INSUFFICIENT_STORAGE`,
+`SDK_ERROR_NPU_SESSION_LOST`.
 
 `INSUFFICIENT_STORAGE` is raised **before** any bytes are written, and
 is worth handling distinctly: it is the one load failure the user can
@@ -82,6 +83,42 @@ removal throws `ModelManagerError.StorageBusy` /
 `PlatformException`s.
 See [model_management.md](./model_management.md#handling-storage-and-in-use-errors).
 
+### A lost NPU session
+
+Every NPU model of an app runs on one NPU session, and the system can
+end that session under it (an NPU restart, for example). The SDK
+recovers by itself, in the same process: a call that was running is
+retried once on a new session, and an LLM, VLM or TTS stream resumes
+where it stopped, so the app usually sees only a slower call. Nothing
+has to be stopped or restarted.
+
+The app hears of a loss only when that retry fails too:
+
+| Where | What |
+|---|---|
+| Kotlin call | `NpuSessionLostException` (`recoverable`, `generation`) |
+| Flutter call | `NpuSessionLostException` (code `'NPU_SESSION_LOST'`) |
+| Flutter stream | a `final` chunk with `error_code: 'NPU_SESSION_LOST'`, `recoverable` and `generation`; `NpuSessionLostException.from_chunk(chunk)` reads it |
+
+`recoverable` true: the NPU models open again at their next call, so
+the app may retry. False: losses keep coming (more than 3 a minute) or
+the device has no NPU session left for the app; the NPU models work
+again after the app restarts.
+
+Each loss, and the new session after it, is also an event, for a
+status line or your own logs: Kotlin
+`TheStageAI.add_npu_session_listener { ev -> }` (`NpuSessionEvent`,
+kinds `LOST` and `RECOVERED`), Flutter
+`TheStageFlutterSDK.npu_session_events`. `TheStageAI.npu_session_state()`
+(Flutter `TheStageFlutterSDK.npu_session_state()`) reports how many
+sessions were lost so far.
+
+To test your app's handling, call
+`TheStageAI.end_npu_session_for_test(retry = false)` (Flutter
+`TheStageFlutterSDK.debug_end_npu_session(retry: false)`, debuggable
+builds only) while a call runs: the call then fails with
+`NpuSessionLostException`, and the next call works again.
+
 ## Session log file
 
 The ring is also mirrored to a plaintext file so a session's lifecycle
@@ -93,8 +130,7 @@ trail survives after the app is closed and can be pulled for support:
 
 The SDK keeps only the **5 most recent** session files (older ones are
 pruned on the next session). The file holds exactly the same
-path-sanitized, user-content-free lines the ring holds — nothing about
-encryption or key material is ever written.
+path-sanitized, user-content-free lines the ring holds.
 
 ## Flutter surface
 
@@ -150,5 +186,4 @@ so support dumps stay useful even on a quiet release build.
   route prompts, transcripts, or captions into these sinks from app code.
 - Flutter: rely on `ensureDeveloperLogs()` in debug; subscribe to the
   `thestage_android_sdk/logs` channel to render logs in your own UI.
-- The `logs` stream and session file are diagnostics only — they never
-  carry encryption or key material.
+- The `logs` stream and session file are diagnostics only.

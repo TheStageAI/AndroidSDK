@@ -39,6 +39,27 @@ The SDK's own binaries (`TheStageCore.aar`, model engines) are covered by the to
   `libqlip_native.so` for the NeuCodec inverse real-FFT (ISTFT).
 - **Project:** https://bitbucket.org/jpommier/pffft
 
+### NeuTTS (Neuphonic Limited)
+- **License:** NeuTTS Open License v1.1, copy in
+  [NEUTTS_LICENSE.txt](./NEUTTS_LICENSE.txt). Its section 5 limits
+  commercial use above a revenue threshold.
+- **Use:** the code in `TheStageCore.aar` that builds a NeuTTS prompt
+  from normalised text follows Neuphonic's runtime. Changed by
+  TheStage AI: rewritten in Kotlin, its data read from the model
+  bundle, the frame budget computed without the Qwen2 vocabulary.
+  The model's own files are downloaded separately, under the same
+  license; the credit for the recordings behind its voices is in the
+  bundle's `LICENSE`.
+- **Project:** https://github.com/neuphonic/neutts
+
+### jieba, pypinyin and pypinyin-dict (data only)
+- **License:** MIT. Copyright (c) 2013 Sun Junyi (jieba);
+  Copyright (c) 2016 mozillazg, 闲耘 (pypinyin); Copyright (c) 2021
+  mozillazg (pypinyin-dict). The full text ships next to the data
+  (`frontend/pinyin_zh.LICENSE.txt` in the model bundle).
+- **Use:** word frequencies and character readings in the Chinese
+  pinyin table that ships in a model bundle.
+
 ### LLVM `libc++` (`libc++_shared.so`)
 - **License:** Apache-2.0 WITH LLVM-exception
 - **Use:** the C++ standard library shared object bundled with the

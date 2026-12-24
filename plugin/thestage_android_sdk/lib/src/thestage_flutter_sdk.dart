@@ -219,12 +219,136 @@ class StorageBusyException extends PlatformException {
   String toString() => 'StorageBusyException: $message';
 }
 
+/// The NPU session ended under a call: the NPU restarted, its process
+/// failed, or a request had no answer in time. The SDK retries a call
+/// once by itself after a loss, so this reaches the app only when that
+/// retry failed too, or the call could not be repeated.
+/// [TheStageFlutterSDK.infer] and the other calls throw it; a stream
+/// ([TheStageFlutterSDK.infer_stream]) ends with a `final` chunk whose
+/// `error_code` is `NPU_SESSION_LOST` ([from_chunk] reads it).
+///
+/// [recoverable]: the NPU models open again at their next call,
+/// nothing has to be stopped or restarted, and the app may retry. Not
+/// recoverable: losses keep coming (more than 3 a minute), or the
+/// device has no NPU session left for the process; the NPU models work
+/// again after an app restart.
+class NpuSessionLostException implements Exception {
+  NpuSessionLostException({
+    required this.message,
+    required this.recoverable,
+    required this.generation,
+  });
+  final String message;
+  final bool recoverable;
+
+  /// Sessions lost so far in this process, this one included.
+  final int generation;
+
+  static const String code = 'NPU_SESSION_LOST';
+
+  /// The exception a stream's `final` [chunk] reports, or null.
+  static NpuSessionLostException? from_chunk(Map<String, dynamic> chunk) {
+    if (chunk['error_code'] != code) return null;
+    return NpuSessionLostException(
+      message: (chunk['error'] as String?) ?? 'NPU session lost',
+      recoverable: chunk['recoverable'] != false,
+      generation: (chunk['generation'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  String toString() => 'NpuSessionLostException(recoverable: '
+      '$recoverable, generation: $generation): $message';
+}
+
+/// A change of the process's NPU session
+/// ([TheStageFlutterSDK.npu_session_events]).
+class NpuSessionEvent {
+  NpuSessionEvent({
+    required this.kind,
+    required this.generation,
+    required this.recoverable,
+    required this.message,
+  });
+
+  /// `lost`, or `recovered` (a new session opened after a loss).
+  final String kind;
+
+  /// Sessions lost so far in this process.
+  final int generation;
+
+  /// After a loss: a new session can open (see
+  /// [NpuSessionLostException.recoverable]).
+  final bool recoverable;
+  final String message;
+
+  @override
+  String toString() => 'NpuSessionEvent($kind, generation: '
+      '$generation, recoverable: $recoverable)';
+}
+
+/// Why the SDK refused to run. No model downloads, loads or runs
+/// without a TheStage API token validated online in this process.
+enum TokenErrorKind {
+  /// No token, an empty one, or a model call before a successful
+  /// [TheStageFlutterSDK.initialize].
+  missing,
+
+  /// The backend refused the token.
+  invalid,
+
+  /// The backend knows the token but it may no longer use the SDK.
+  revoked,
+
+  /// The backend could not be reached. Retry when the connection
+  /// returns.
+  unverifiable,
+}
+
+const Map<String, TokenErrorKind> _tokenErrorCodes = {
+  'THESTAGE_TOKEN_MISSING': TokenErrorKind.missing,
+  'THESTAGE_TOKEN_INVALID': TokenErrorKind.invalid,
+  'THESTAGE_TOKEN_REVOKED': TokenErrorKind.revoked,
+  'THESTAGE_TOKEN_UNVERIFIABLE': TokenErrorKind.unverifiable,
+};
+
+/// Thrown by [TheStageFlutterSDK.initialize], and by any model call
+/// before it succeeded, when the TheStage API token is missing,
+/// refused, revoked or could not be checked. [kind] says which.
+///
+/// A [PlatformException] whose code is one of
+/// `THESTAGE_TOKEN_MISSING`, `THESTAGE_TOKEN_INVALID`,
+/// `THESTAGE_TOKEN_REVOKED`, `THESTAGE_TOKEN_UNVERIFIABLE`, so a
+/// handler written as `on PlatformException` still catches it.
+class TokenException extends PlatformException {
+  TokenException({
+    required String code,
+    required this.kind,
+    String? message,
+  }) : super(code: code, message: message);
+
+  /// Why the token was not accepted.
+  final TokenErrorKind kind;
+
+  @override
+  String toString() => 'TokenException(${kind.name}): $message';
+}
+
 /// Rethrows known PlatformExceptions as typed Dart exceptions; passes
 /// everything else through. The plugin forwards the SDK's symbolic
 /// error code (`INPUT_TOO_LONG` / `SENTENCE_TOO_LONG` /
-/// `MODEL_UNAVAILABLE` / `MODEL_IN_USE` / `STORAGE_BUSY`) as
+/// `MODEL_UNAVAILABLE` / `MODEL_IN_USE` / `STORAGE_BUSY` /
+/// `NPU_SESSION_LOST` / `THESTAGE_TOKEN_*`) as
 /// `PlatformException.code`.
 Never _rethrowTyped(PlatformException e) {
+  final tokenKind = _tokenErrorCodes[e.code];
+  if (tokenKind != null) {
+    throw TokenException(
+      code: e.code,
+      kind: tokenKind,
+      message: e.message,
+    );
+  }
   if (e.code == 'INPUT_TOO_LONG') {
     throw InputTooLongException(message: e.message ?? 'Input too long');
   }
@@ -252,6 +376,13 @@ Never _rethrowTyped(PlatformException e) {
     throw StorageBusyException(
       message: e.message ?? 'Models are being removed',
       modelType: extra['model_type'] as String?,
+    );
+  }
+  if (e.code == NpuSessionLostException.code) {
+    throw NpuSessionLostException(
+      message: e.message ?? 'NPU session lost',
+      recoverable: extra['recoverable'] != false,
+      generation: (extra['generation'] as num?)?.toInt() ?? 0,
     );
   }
   throw e;
@@ -456,6 +587,46 @@ class ModelUpdate {
   }
 }
 
+/// A voice made on the device from a recording
+/// ([TheStageFlutterSDK.clone_voice]).
+class ClonedVoice {
+  /// What a speech request names it by (`voice_id`).
+  final String voice_id;
+  final String name;
+
+  /// The recording's language: the voice speaks it unless a request
+  /// names another.
+  final String language;
+
+  /// The recording's transcript, normalised.
+  final String transcript;
+
+  /// Speech in the recording, seconds.
+  final double seconds;
+
+  /// When it was made.
+  final DateTime created;
+
+  const ClonedVoice({
+    required this.voice_id,
+    required this.name,
+    required this.language,
+    required this.transcript,
+    required this.seconds,
+    required this.created,
+  });
+
+  factory ClonedVoice.from_map(Map<dynamic, dynamic> map) => ClonedVoice(
+        voice_id: map['voice_id'] as String,
+        name: map['name'] as String? ?? map['voice_id'] as String,
+        language: map['language'] as String? ?? '',
+        transcript: map['transcript'] as String? ?? '',
+        seconds: (map['seconds'] as num?)?.toDouble() ?? 0,
+        created: DateTime.fromMillisecondsSinceEpoch(
+            (map['created_ms'] as num?)?.toInt() ?? 0),
+      );
+}
+
 /// The answer to "is this staged bundle intact?".
 class SlotIntegrity {
   /// True when the bundle's contents matched what was published.
@@ -521,6 +692,9 @@ class TheStageFlutterSDK {
   static const EventChannel _logsChannel = EventChannel(
     MethodChannels.logs,
   );
+  static const EventChannel _npuSessionChannel = EventChannel(
+    MethodChannels.npuSession,
+  );
   static StreamSubscription<dynamic>? _logsSub;
 
   static StreamController<Map<String, dynamic>>? _streamEvents;
@@ -570,9 +744,65 @@ class TheStageFlutterSDK {
   }
 
   // -------------------------------------------------------------------------
+  // NPU session
+  // -------------------------------------------------------------------------
+
+  /// NPU session losses, and the new session after each
+  /// ([NpuSessionEvent]), for a status line or logs: the SDK recovers
+  /// by itself.
+  static Stream<NpuSessionEvent> get npu_session_events =>
+      _npuSessionChannel.receiveBroadcastStream().map((e) {
+        final m = e as Map<Object?, Object?>;
+        return NpuSessionEvent(
+          kind: (m['kind'] as String?) ?? 'lost',
+          generation: (m['generation'] as num?)?.toInt() ?? 0,
+          recoverable: m['recoverable'] != false,
+          message: (m['message'] as String?) ?? '',
+        );
+      });
+
+  /// The NPU session as the runtime reports it: `generation`
+  /// (sessions lost so far), `open`, `recoverable`, `buffers`,
+  /// `dsp_maps`, `dsp_maps_max`, `dsp_evictions`, `mapped_bytes`.
+  /// Null when the app has no NPU runtime.
+  static Future<Map<String, dynamic>?> npu_session_state() async {
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>(
+        MethodRoute.androidNpuSessionState,
+      );
+      return r?.map((k, v) => MapEntry(k.toString(), v));
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
+  }
+
+  /// For testing an app's handling of a lost NPU session, in a
+  /// debuggable build only: ends the NPU session as an NPU restart
+  /// would. [retry] false: a call in flight then is not retried and
+  /// fails with [NpuSessionLostException] (a stream ends with its
+  /// `NPU_SESSION_LOST` chunk). False when no session is open.
+  static Future<bool> debug_end_npu_session({bool retry = true}) async {
+    try {
+      final r = await _channel.invokeMethod<bool>(
+        MethodRoute.androidDebugEndNpuSession,
+        {'retry': retry},
+      );
+      return r ?? false;
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Lifecycle
   // -------------------------------------------------------------------------
 
+  /// [api_token] is your TheStage API token, and it is required: it is
+  /// validated online, and no model downloads, loads or runs until it
+  /// has been. A missing, refused or unverifiable token throws a
+  /// [TokenException]; a token that already validated in this process
+  /// stays in effect.
+  ///
   /// [hf_token] is optional: a Hugging Face access token for private or
   /// gated model repos. It is sent to huggingface.co only (stripped on CDN
   /// redirects) and never logged. Public models download without one.
@@ -588,13 +818,17 @@ class TheStageFlutterSDK {
     // and those are dropped with no error. Warming it here makes the
     // first generation behave like every later one.
     _ensureStreamChannel();
-    await _channel.invokeMethod(
-      MethodRoute.initialize,
-      {
-        'api_token': api_token,
-        if (hf_token != null && hf_token.isNotEmpty) 'hf_token': hf_token,
-      },
-    );
+    try {
+      await _channel.invokeMethod(
+        MethodRoute.initialize,
+        {
+          'api_token': api_token,
+          if (hf_token != null && hf_token.isNotEmpty) 'hf_token': hf_token,
+        },
+      );
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
   }
 
   /// Mirror the SDK's developer log stream into `flutter run`.
@@ -729,12 +963,21 @@ class TheStageFlutterSDK {
   /// `tool_result` chunks (`name`, `content`) come only from tools the SDK
   /// runs itself. Without `tools`, chunks are exactly as above.
   ///
+  /// An LLM request whose `messages` do not fit the context leaves out
+  /// the oldest ones; the `final` chunk then carries `dropped_messages`,
+  /// how many.
+  ///
   /// `input_json` accepts model-specific keys. For TTS pipelines the
   /// codec-side chunking knobs (`first_frames_per_chunk` and the rest)
   /// go at the top level of `input_json`, not in a nested map.
   ///
   /// Pass `text: ''` to start a push-mode stream driven by [send] /
   /// [finish_stream]. Unknown keys are ignored.
+  ///
+  /// A failed stream ends with a `final` chunk carrying `error` and,
+  /// when known, `error_code`; a lost NPU session the SDK could not
+  /// continue past is `NPU_SESSION_LOST` (with `recoverable` and
+  /// `generation`; see [NpuSessionLostException.from_chunk]).
   static Stream<Map<String, dynamic>> infer_stream({
     required String model_name,
     required Map<String, dynamic> input_json,
@@ -787,10 +1030,14 @@ class TheStageFlutterSDK {
     required String model_name,
     required Map<String, dynamic> input_json,
   }) async {
-    await _channel.invokeMethod(MethodRoute.streamAppend, {
-      'model_name': model_name,
-      'input_json': input_json,
-    });
+    try {
+      await _channel.invokeMethod(MethodRoute.streamAppend, {
+        'model_name': model_name,
+        'input_json': input_json,
+      });
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
   }
 
   /// End a streaming session: flush what is still open so the
@@ -1074,6 +1321,113 @@ class TheStageFlutterSDK {
       return ModelUpdate.fromMap(
         res.map((k, v) => MapEntry(k.toString(), v)),
       );
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
+  }
+
+  /// Make a voice from a recording of one speaker, for the speech
+  /// model running under [model_name]; speech requests name it by
+  /// the returned [ClonedVoice.voice_id]. [audio] is mono PCM at
+  /// [sample_rate] (8 to 192 kHz) with 1 to 15 s of speech (5 to 8 s
+  /// is best); [transcript] is what it says, in [language]. The first
+  /// call starts the voice encoder model, downloaded like any model.
+  /// The voice is kept in the app's storage; nothing leaves the
+  /// device.
+  static Future<ClonedVoice> clone_voice({
+    required String model_name,
+    required Float32List audio,
+    required int sample_rate,
+    required String transcript,
+    required String language,
+    String? name,
+    /// The voice encoder's repository or a local bundle folder;
+    /// null takes the SDK's.
+    String? encoder_path,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        MethodRoute.cloneVoice,
+        {
+          'model_name': model_name,
+          'audio': audio,
+          'sample_rate': sample_rate,
+          'transcript': transcript,
+          'language': language,
+          if (name != null) 'name': name,
+          if (encoder_path != null) 'encoder_path': encoder_path,
+        },
+      );
+      return ClonedVoice.from_map(res!);
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
+  }
+
+  /// Add a voice made elsewhere, for the speech model running under
+  /// [model_name]: [data] is a Neuphonic voice file (`.mtv`) made for
+  /// that model, [transcript] every word of the recording it was made
+  /// from, in [language] (the file holds neither). It is kept with the
+  /// cloned voices ([cloned_voices], [rename_cloned_voice],
+  /// [delete_cloned_voice]); speech requests name it by the returned
+  /// [ClonedVoice.voice_id]. The file is checked before anything is
+  /// stored.
+  static Future<ClonedVoice> import_voice({
+    required String model_name,
+    required Uint8List data,
+    required String transcript,
+    required String language,
+    String? name,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        MethodRoute.importVoice,
+        {
+          'model_name': model_name,
+          'data': data,
+          'transcript': transcript,
+          'language': language,
+          if (name != null) 'name': name,
+        },
+      );
+      return ClonedVoice.from_map(res!);
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
+  }
+
+  /// The voices cloned on this device, sorted by name.
+  static Future<List<ClonedVoice>> cloned_voices() async {
+    try {
+      final res =
+          await _channel.invokeMethod<List<dynamic>>(MethodRoute.clonedVoices);
+      return (res ?? const [])
+          .map((m) => ClonedVoice.from_map(m as Map<dynamic, dynamic>))
+          .toList();
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
+  }
+
+  /// Delete a cloned voice; false when there is none.
+  static Future<bool> delete_cloned_voice(String voice_id) async {
+    try {
+      final res = await _channel.invokeMethod<bool>(
+          MethodRoute.deleteClonedVoice, {'voice_id': voice_id});
+      return res ?? false;
+    } on PlatformException catch (e) {
+      _rethrowTyped(e);
+    }
+  }
+
+  /// Rename a cloned voice; its id stays.
+  static Future<ClonedVoice> rename_cloned_voice(
+      String voice_id, String name) async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          MethodRoute.renameClonedVoice,
+          {'voice_id': voice_id, 'name': name});
+      return ClonedVoice.from_map(res!);
     } on PlatformException catch (e) {
       _rethrowTyped(e);
     }

@@ -132,6 +132,10 @@ class TTSController extends ChangeNotifier {
   // -------------------------------------------------------------------------
 
   /// Initialize the SDK and load the TTS model with the selected voice.
+  ///
+  /// Pass [apiToken] unless the app already called
+  /// [TheStageFlutterSDK.initialize]: without a validated TheStage API
+  /// token the model load throws a [TokenException].
   Future<void> initialize({String? apiToken}) async {
     _setStatus('Initializing SDK...');
 
@@ -187,7 +191,12 @@ class TTSController extends ChangeNotifier {
 
   /// Start streaming TTS for the given text. Audio plays through the
   /// built-in player.
-  Future<void> startStream(String text) async {
+  ///
+  /// [emotion] applies to models that list emotions (NeuTTS-2E:
+  /// see `emotions` in the `start_model` result). `null` uses the
+  /// model's default, `'neutral'` speaks without one; a name the
+  /// model does not take ends the stream with an error.
+  Future<void> startStream(String text, {String? emotion}) async {
     if (text.isEmpty || !_modelReady) return;
 
     _generating = true;
@@ -201,7 +210,10 @@ class TTSController extends ChangeNotifier {
 
     _streamSub = TheStageFlutterSDK.infer_stream(
       model_name: modelName,
-      input_json: {'text': text},
+      input_json: {
+        'text': text,
+        if (emotion != null) 'emotion': emotion,
+      },
     ).listen(
       (chunk) {
         // The Android plugin emits audio as a FloatArray, which
