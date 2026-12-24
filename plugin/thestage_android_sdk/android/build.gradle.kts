@@ -1,6 +1,16 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
+}
+
+// AGP 9 built-in Kotlin compiles Kotlin itself, registers the
+// `kotlin` extension and rejects org.jetbrains.kotlin.android.
+// Apply the Kotlin plugin only when the app's AGP does not
+// compile Kotlin (AGP 8, or AGP 9 with built-in Kotlin off).
+if (extensions.findByName("kotlin") == null) {
+    apply(plugin = "org.jetbrains.kotlin.android")
 }
 
 android {
@@ -43,14 +53,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
 
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(
-                org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-            )
-        }
-    }
+// Works with both Kotlin set-ups; `kotlin { compilerOptions }`
+// would need the type-safe accessor, which only exists when
+// the Kotlin plugin is applied in the plugins block.
+tasks.withType<KotlinJvmCompile>().configureEach {
+    compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 }
 
 dependencies {

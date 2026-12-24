@@ -49,9 +49,8 @@ internal fun TheStageFlutterPlugin.__handle_initialize(
             //   * phonemizer provider "espeak_ng" — NeuTTS
             //     looks it up when phonemizer/metadata.json
             //     declares provider=espeak_ng.
-            //   * APK native-lib dir — LLM pipelines read
-            //     ADSP_LIBRARY_PATH / JNI libs from the SDK
-            //     registry.
+            //   * APK native-lib dir — NPU pipelines find their
+            //     native libraries through the SDK registry.
             //   * Context + PowerManager — for the download
             //     foreground service + wake lock.
             val ctx = __app_context

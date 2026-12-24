@@ -69,7 +69,7 @@ print(result[0]['text']);
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `image` | `String?` | — | File path to the input image (JPEG, PNG, …). Omit for a text-only turn — see below. |
+| `image` | `String?` | — | File path to the input image (JPEG, PNG, …). Omit for a text-only turn — see below. A photo with an EXIF rotation is turned upright first. |
 | `image_0`, `image_1`, … | `String` | — | Several images for one prompt, numbered from 0 with no gaps. When present they replace `image`. |
 | `prompt` | `String` | required | Question / instruction. |
 | `messages` | `List` | — | Earlier turns of the conversation, oldest first; see [Conversations](#conversations). |

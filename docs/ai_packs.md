@@ -60,9 +60,11 @@ Decision matrix per model:
 - Android Gradle Plugin **8.10+** (device targeting needs it).
 - `gradle.properties`:
   `android.experimental.enableDeviceTargetingConfigApi=true`
-- **Required for NPU models** — AAB installs keep native libs
-  compressed by default, which breaks the Qualcomm DSP loader and
-  silently drops inference to CPU. In `app/build.gradle`:
+- Native-library packaging: nothing to set. An AAB install keeps
+  native libraries inside the split APKs; the SDK copies the NPU
+  runtime's modules out of them into app-private storage on the
+  first NPU model load. Optional, to extract the libraries on
+  install and skip that copy, in `app/build.gradle`:
 
   ```kotlin
   android {
@@ -565,7 +567,6 @@ android {
         deviceTargetingConfig = file("device_targeting_config.xml")
         deviceGroup { enableSplit = true; defaultGroup = "other" }
     }
-    packaging { jniLibs { useLegacyPackaging = true } }
 }
 dependencies {
     implementation("com.google.android.play:ai-delivery:0.1.1-alpha01")

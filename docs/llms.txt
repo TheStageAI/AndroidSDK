@@ -23,6 +23,8 @@
 - TSASREngine (start / stop; turns, transcripts, partial_transcripts,
   vad_probabilities, events, speaker_events) — live ASR, SDK owns the mic
 - prefetch_model / on_progress (single global load-progress stream)
+- clone_voice / import_voice / cloned_voices / rename_cloned_voice / delete_cloned_voice — NeuTTS Mini 1 voices
+  cloned on the device (ClonedVoice: voice_id, name, language, transcript, seconds, created)
 - device: unset = best build for the phone; 'npu' / 'cpu' = required
   (fails when unpublished); 'gpu' refused
 - installed_models / available_updates / update_available — a load never
@@ -34,6 +36,7 @@
 ## Kotlin core symbols
 - TheStageAI (object): start_model, stop_model, infer, infer_stream,
   open_tts_streamer, asr_engine, asr_pipeline, stream_append, stream_finish,
+  clone_voice, import_voice (.mtv), cloned_voices (ClonedVoices: all / get / rename / remove),
   prefetch_model, installed_models, available_updates,
   remove_model, delete_model, maintain, reset_models, recent_logs, set_log_listener,
   record_log, record_error, last_error / last_error_code
@@ -44,7 +47,8 @@
 - WhisperModel, WhisperPipeline        // Whisper engine + ASR pipeline
 - TheStageVLM                          // VLM: images + prompt -> text (LFM2.5-VL, Gemma 4)
 - ModelStatus.features                 // "mtp" / "thinking" / "tools": supported, default (start_model)
-- NeuTTSMultilingual, NeuTTS           // TTS: 9-lang multilingual (nano + full), English nano
+- NeuTTSMultilingual, NeuTTS           // TTS: 9-lang multilingual (nano + full), English nano,
+                                       // NeuTTS-2E (English, 7 emotions)
 - PhononTTSPipeline                    // TTS: Phonon 31M, Pocket TTS 18M (English) and 100M (fr de it es pt nl ja zh ko hi pl tr el ru)
 - SileroVAD                            // stateful VAD
 - TheStageVoiceAgent, TheStageAgentConfig   // full voice agent
@@ -59,10 +63,19 @@
 - llm.md — TheStageLLM chat, streaming, messages history, n_ctx (context up to 32768), use_mtp, enable_thinking,
   tool calling (Kotlin Tool.execute loop; Flutter manual loop, built-in tools)
 - whisper.md — WhisperModel ASR
+- parakeet.md — Parakeet-TDT ASR (TheStageAI/parakeet-tdt-0.6b-v3): 25 European languages,
+  measured word times, 15 s windows, no language reported
+- cohere_transcribe.md — Cohere Transcribe ASR (TheStageAI/cohere-transcribe-2.0-nano): 14 languages,
+  measured word times, transcript_mode VERBATIM / CLEAN, 10 s / 30 s windows, no language reported with auto
 - vlm.md — TheStageVLM (images + prompt -> text, LFM2.5-VL, Gemma 4); messages history
   (images encoded once, earlier turns kept); Gemma 4 chat requests (tools, thinking)
-- tts.md — NeuTTS + NeuTTSMultilingual
+- tts.md — NeuTTS + NeuTTSMultilingual; NeuTTS-2E emotions (config / input_json "emotion",
+  open_tts_streamer(emotion =), start result "emotions")
+- neutts_mini.md — NeuTTS Mini 1 (TheStageAI/neutts-mini-1, model_type neutts) via start_model / infer /
+  infer_stream; 8 languages, 6 voices; voice cloning and .mtv import: clone_voice, import_voice, cloned_voices (all / rename / remove),
+  Flutter clone_voice / cloned_voices / rename_cloned_voice / delete_cloned_voice
 - phonon.md — PhononTTSPipeline (model_type phonon / pocket-tts), voice_dir voices
+- qwen3_tts.md — Qwen3-TTS (model_type qwen3-tts) via start_model / infer / infer_stream; voice packs (voice.json)
 - vad.md — SileroVAD
 - streaming.md — TTS / LLM stream contracts, back-pressure
 - voice_agent.md — full agent (VAD→STT→LLM→TTS, smart-turn, barge-in,
@@ -75,15 +88,15 @@
   (UTF-16 offsets; entities + 2 x relations <= 32 labels a call)
 - embedding_gemma.md — embedding-gemma: text / image_path / audio_path / video_path
   (+ max_frames), task, dimension (768/512/256/128) -> embedding, embedding_b64,
-  embedding_space_id, token_count, truncated (EmbeddingGemma 2 cuts text at 2048
-  tokens; 300m averages 2048-token pieces)
+  embedding_space_id, token_count, truncated; text past 2048 tokens is
+  split at sentence ends: num_chunks, chunks (chunk_size, chunk_overlap)
 - mobileclip2.md — mobile-clip-image: image (file path) -> 512-d embedding;
   empty list when the image is unreadable
 - diarization.md — who spoke when (nemotron-diarization) / who said what
   (nemotron-multispeaker composite: segments, enrollment, streaming)
 - licensing.md — (apiToken, deviceId) seat, reinstall, online-validation behavior
 - product_terms.md — commercial terms summary (pricing = Service Request)
-- logging.md — diagnostics ring, session log file, `logs` EventChannel
+- logging.md — diagnostics ring, session log file, `logs` EventChannel, a lost NPU session (`NpuSessionLostException`, `NPU_SESSION_LOST`)
 
 ## LLM tool calling
 - Models: LFM2.5 230M/350M/1.2B, LFM3-1.7B, Qwen3.5 0.8B/2B/4B; Gemma 4 E2B (vlm.md: messages / tools on a gemma4-vl handle). LFM2.5-VL: no.
@@ -99,6 +112,8 @@
 - Chunk kinds with tools: text_delta (only text to show) / thinking_delta /
   tool_call / tool_result / final {stop_reason, final_text, tool_calls,
   thinking, raw_text}; without tools: text / final as before
+- messages over the context: the oldest turns are left out (never the system prompt or
+  the last user turn); dropped_messages in the result / final chunk says how many
 - stop_reason adds "tool_calls" and "max_tool_rounds"; markup never in text_delta
 - DefaultTools web tools call Open-Meteo, DuckDuckGo, Wikipedia (network);
   phone tools open system UI (registerContext needed); nothing is logged
@@ -106,13 +121,13 @@
 ## Audio rates (PCM float, mono, samples in [-1, 1])
 - VAD / Whisper / speaker embedding input: 16 kHz mono Float
 - VAD frame: 512 samples (32 ms)
-- TTS output (NeuTTS / NeuTTSMultilingual / PhononTTSPipeline): 24 kHz mono Float
+- TTS output (NeuTTS / NeuTTSMultilingual / PhononTTSPipeline / Qwen3-TTS): 24 kHz mono Float
 - Speaker embedding window: 2.0 s (32 000 samples), output 192-d L2-norm
 
 ## Compute
 - LLM, VLM and Whisper encoder/decoder run on the Hexagon NPU (TheStage's
-  own NPU runtime; greedy decoding); NeuTTS and Phonon / Pocket TTS
-  run on TheStage's NPU runtime too
+  own NPU runtime; greedy decoding); NeuTTS, Phonon / Pocket TTS and
+  Qwen3-TTS run on TheStage's NPU runtime too
 - EmbeddingGemma (NPU only) and MobileCLIP2 (NPU; CPU bundle on other
   phones and as fallback) run there as well, and so do speaker-id and
   the wake word's embedding (each with a CPU bundle for other phones)

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'agent_tool.dart';
+
 // ---------------------------------------------------------------------------
 // AgentNodeContext
 // ---------------------------------------------------------------------------
@@ -102,6 +104,7 @@ class VoiceAgentNodeDispatcher {
   final Future<void> Function(String nodeId, Map<String, dynamic> event)
   _publishNodeEvent;
   final Map<String, TSAgentNode> _nodes = {};
+  final Map<String, TSAgentTool> _tools = {};
 
   void registerNodes(List<TSAgentNode> nodes) {
     _nodes
@@ -109,22 +112,37 @@ class VoiceAgentNodeDispatcher {
       ..addEntries(nodes.map((node) => MapEntry(node.id, node)));
   }
 
+  void registerTools(List<TSAgentTool> tools) {
+    _tools
+      ..clear()
+      ..addEntries(tools.map((tool) => MapEntry(tool.name, tool)));
+  }
+
   void installHandler() {
-    _nodesChannel.setMethodCallHandler(_handleMethodCall);
+    _nodesChannel.setMethodCallHandler(handleMethodCall);
   }
 
   void dispose() {
     _nodesChannel.setMethodCallHandler(null);
     _nodes.clear();
+    _tools.clear();
   }
 
-  Future<void> _handleMethodCall(MethodCall call) async {
+  /// Handles one native call on the nodes channel. Public for tests.
+  Future<Object?> handleMethodCall(MethodCall call) async {
     final args = _asMap(call.arguments);
+    if (call.method == 'voice_agent.tool_call') {
+      return run_agent_tool(
+        _tools,
+        args['name']?.toString(),
+        _asMap(args['arguments']),
+      );
+    }
     final nodeId = args['id']?.toString();
-    if (nodeId == null) return;
+    if (nodeId == null) return null;
 
     final node = _nodes[nodeId];
-    if (node == null) return;
+    if (node == null) return null;
 
     final context = AgentNodeContext(
       nodeId: nodeId,
@@ -150,6 +168,7 @@ class VoiceAgentNodeDispatcher {
         final event = _asMap(args['event']);
         await node.onEvent(context, event);
     }
+    return null;
   }
 
   Map<String, dynamic> _asMap(Object? value) {

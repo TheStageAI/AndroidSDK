@@ -5,6 +5,11 @@ import ai.thestage.qlip.audio.AudioStreamPlayer
 import ai.thestage.thestage_android_sdk.handlers.__handle_audio_drain
 import ai.thestage.thestage_android_sdk.handlers.__handle_audio_enqueue
 import ai.thestage.thestage_android_sdk.handlers.__handle_audio_pause
+import ai.thestage.thestage_android_sdk.handlers.__handle_clone_voice
+import ai.thestage.thestage_android_sdk.handlers.__handle_import_voice
+import ai.thestage.thestage_android_sdk.handlers.__handle_cloned_voices
+import ai.thestage.thestage_android_sdk.handlers.__handle_delete_cloned_voice
+import ai.thestage.thestage_android_sdk.handlers.__handle_rename_cloned_voice
 import ai.thestage.thestage_android_sdk.handlers.__handle_audio_resume
 import ai.thestage.thestage_android_sdk.handlers.__handle_audio_start
 import ai.thestage.thestage_android_sdk.handlers.__handle_audio_stop
@@ -18,6 +23,8 @@ import ai.thestage.thestage_android_sdk.handlers.__handle_asr_engine_stop
 import ai.thestage.thestage_android_sdk.handlers.__handle_finish_stream
 import ai.thestage.thestage_android_sdk.handlers.__handle_flush_stream
 import ai.thestage.thestage_android_sdk.handlers.__handle_infer
+import ai.thestage.thestage_android_sdk.handlers.__handle_debug_end_npu_session
+import ai.thestage.thestage_android_sdk.handlers.__handle_npu_session_state
 import ai.thestage.thestage_android_sdk.handlers.__handle_initialize
 import ai.thestage.thestage_android_sdk.handlers.__handle_installed_models
 import ai.thestage.thestage_android_sdk.handlers.__handle_list_components
@@ -60,6 +67,7 @@ import ai.thestage.thestage_android_sdk.internal.MethodRoute
 import ai.thestage.thestage_android_sdk.streams.ASRStreamHandler
 import ai.thestage.thestage_android_sdk.streams.DeveloperLogStream
 import ai.thestage.thestage_android_sdk.streams.InferStreamHandler
+import ai.thestage.thestage_android_sdk.streams.NpuSessionStream
 import ai.thestage.thestage_android_sdk.streams.VoiceAgentBroadcastStream
 import ai.thestage.thestage_android_sdk.streams.VoiceAgentPortStream
 import ai.thestage.thestage_android_sdk.streams.ScreenDemoRecorder
@@ -142,6 +150,8 @@ class TheStageFlutterPlugin :
     private lateinit var __va_ports_channel: EventChannel
     private lateinit var __va_nodes_channel: MethodChannel
     private lateinit var __logs_channel: EventChannel
+    private lateinit var __npu_channel: EventChannel
+    private val __npu_stream = NpuSessionStream()
     private lateinit var __asr_engine_channels: List<EventChannel>
 
     private var __activity_binding: ActivityPluginBinding? = null
@@ -288,6 +298,13 @@ class TheStageFlutterPlugin :
             binding.binaryMessenger, MethodChannels.LOGS
         )
         __logs_channel.setStreamHandler(DeveloperLogStream())
+
+        // NPU session losses and recoveries (Dart
+        // `npu_session_events`).
+        __npu_channel = EventChannel(
+            binding.binaryMessenger, MethodChannels.NPU_SESSION
+        )
+        __npu_channel.setStreamHandler(__npu_stream)
     }
 
     override fun onDetachedFromEngine(
@@ -296,9 +313,9 @@ class TheStageFlutterPlugin :
         // Engine teardown = app quit (graceful exit /
         // swipe-away destroys the activity + engine). Close
         // all active models so the SDK releases its
-        // NPU/Hexagon sessions. The app's foreground
+        // NPU sessions. The app's foreground
         // service keeps the process alive after the UI
-        // closes, so without this a DSP session stays
+        // closes, so without this an NPU session stays
         // allocated into the next launch. Best-effort — a hard OS kill
         // may skip this; backgrounding never reaches here,
         // so background work keeps running.
@@ -322,6 +339,8 @@ class TheStageFlutterPlugin :
         __va_ports_channel.setStreamHandler(null)
         __va_nodes_channel.setMethodCallHandler(null)
         __logs_channel.setStreamHandler(null)
+        __npu_channel.setStreamHandler(null)
+        __npu_stream.close()
         for (c in __asr_engine_channels) c.setStreamHandler(null)
         __asr_handler?.cancel_all()
         __asr_handler = null
@@ -434,6 +453,18 @@ class TheStageFlutterPlugin :
             MethodRoute.MEMORY_FOOTPRINT ->
                 __handle_memory_footprint(call, result)
 
+            // Voice cloning
+            MethodRoute.CLONE_VOICE ->
+                __handle_clone_voice(call, result)
+            MethodRoute.IMPORT_VOICE ->
+                __handle_import_voice(call, result)
+            MethodRoute.CLONED_VOICES ->
+                __handle_cloned_voices(result)
+            MethodRoute.DELETE_CLONED_VOICE ->
+                __handle_delete_cloned_voice(call, result)
+            MethodRoute.RENAME_CLONED_VOICE ->
+                __handle_rename_cloned_voice(call, result)
+
             // Inference / streaming
             MethodRoute.INFER ->
                 __handle_infer(call, result)
@@ -518,6 +549,10 @@ class TheStageFlutterPlugin :
                 __handle_check_model_availability(call, result)
             MethodRoute.ANDROID_CANCEL_START_MODEL ->
                 __handle_cancel_start_model(call, result)
+            MethodRoute.ANDROID_NPU_SESSION_STATE ->
+                __handle_npu_session_state(result)
+            MethodRoute.ANDROID_DEBUG_END_NPU_SESSION ->
+                __handle_debug_end_npu_session(call, result)
 
             else -> result.notImplemented()
         }

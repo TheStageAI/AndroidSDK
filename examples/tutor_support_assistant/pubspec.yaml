@@ -1,0 +1,22 @@
+name: thestage_tutor_support_assistant
+description: "Support assistant tutorial (TheStage AI SDK, Android)"
+publish_to: 'none'
+version: 1.3.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  thestage_android_sdk:
+    path: ../../plugin/thestage_android_sdk
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

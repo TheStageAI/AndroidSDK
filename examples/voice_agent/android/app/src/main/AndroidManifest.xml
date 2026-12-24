@@ -15,7 +15,6 @@
     <application
         android:label="Voice Agent"
         android:name="${applicationName}"
-        android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher">
         <uses-native-library
             android:name="libcdsprpc.so"

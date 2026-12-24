@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'agent_node.dart';
+import 'agent_tool.dart';
 import 'ts_agent_capabilities.dart';
 import 'method_channels.dart';
 
@@ -169,6 +170,11 @@ class TSVoiceAgent {
   ///   `max_tokens`: int, `temperature`: double
   /// - `llm_tools`: 'voice' (default) | 'web' | 'phone' | 'none' —
   ///   built-in tools of the on-device LLM
+  /// - `speculative_decoding`: bool? — the local LLM decodes with its
+  ///   bundle's drafter (true) or plain (false); absent = the
+  ///   bundle's choice
+  /// - `unspoken_tags`: List<String> — reply text between these tags
+  ///   is shown, not spoken (`'*'`: any tag)
   ///
   /// Compute device routing (default `''` everywhere = the best
   /// bundle the model publishes for this device; `'npu'` / `'cpu'`
@@ -195,8 +201,20 @@ class TSVoiceAgent {
   /// - `speaker_id_device`: String, `speaker_similarity_threshold`: double
   /// - `enrolled_speaker_embedding`: List<double>? — reference embedding
   ///
+  /// Audio (default: microphone and speaker):
+  /// - `audio_source`: `{'kind': 'file', 'path': String, 'lead_ms':
+  ///   int?}` — the agent hears this WAV (16-bit PCM or float, any
+  ///   rate) in real time after `lead_ms` of silence, then silence
+  /// - `audio_sink`: `{'kind': 'file', 'path': String}` — the agent's
+  ///   speech is written to this WAV (mono, 24 kHz) instead of played;
+  ///   the file is rewritten after every spoken turn
+  ///
   /// [extra_nodes] appends custom Dart nodes to the native graph; their
   /// descriptors are merged into `config['extra_nodes']`.
+  ///
+  /// [tools] are your own tools for the on-device LLM, run in Dart
+  /// ([TSAgentTool]); they replace the `llm_tools` preset. Their
+  /// descriptors are merged into `config['tools']`.
   ///
   /// With [require_full_stack], start fails (nothing keeps running)
   /// unless the configured stack (audio + VAD, ASR, LLM, TTS) was
@@ -205,6 +223,7 @@ class TSVoiceAgent {
   Future<Map<String, dynamic>> start({
     required Map<String, dynamic> config,
     List<TSAgentNode> extra_nodes = const [],
+    List<TSAgentTool> tools = const [],
     bool require_full_stack = false,
     @Deprecated('Use extra_nodes') List<TSAgentNode>? extraNodes,
   }) async {
@@ -221,6 +240,9 @@ class TSVoiceAgent {
     if (nodes.isNotEmpty) {
       merged['extra_nodes'] = nodes.map((n) => n.toDescriptor()).toList();
     }
+    if (tools.isNotEmpty) {
+      merged['tools'] = tools.map((t) => t.to_descriptor()).toList();
+    }
 
     _nodeDispatcher?.dispose();
     _nodeDispatcher = VoiceAgentNodeDispatcher(
@@ -229,6 +251,7 @@ class TSVoiceAgent {
       sendNodePort: _sendNodePort,
       publishNodeEvent: _publishNodeEvent,
     )..registerNodes(nodes)
+      ..registerTools(tools)
       ..installHandler();
 
     if (require_full_stack) {

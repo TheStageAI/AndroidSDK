@@ -1,5 +1,8 @@
 package ai.thestage.thestage_android_sdk.streams
 
+import ai.thestage.qlip.models.llm.tools.Tool
+import ai.thestage.qlip.voice_agent.AudioSink
+import ai.thestage.qlip.voice_agent.AudioSource
 import ai.thestage.qlip.voice_agent.InterruptTrigger
 import ai.thestage.qlip.voice_agent.SlidingWindowMemory
 import ai.thestage.qlip.voice_agent.TheStageAgentCapabilities
@@ -13,6 +16,7 @@ import ai.thestage.thestage_android_sdk.internal.__parse_devices
 import ai.thestage.thestage_android_sdk.internal.__parse_embedding
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -285,6 +289,12 @@ class VoiceAgentStateStream(
         (dict["tts_language"] as? String)
             ?.takeIf { it.isNotEmpty() }
             ?.let { config = config.copy(tts_language = it) }
+        // Text between these tags is shown, not spoken (`*`: any).
+        (dict["unspoken_tags"] as? List<*>)?.let { tags ->
+            config = config.copy(
+                unspoken_tags = tags.filterIsInstance<String>()
+            )
+        }
         (dict["require_full_stack"] as? Boolean)?.let {
             config = config.copy(require_full_stack = it)
         }
@@ -420,6 +430,11 @@ class VoiceAgentStateStream(
         __as_int(dict["llm_n_ctx"])?.let {
             config = config.copy(llm_n_ctx = it)
         }
+        // Speculative decoding of the local LLM (null: the bundle's
+        // choice). Swift's key name; the start config's `use_mtp`.
+        (dict["speculative_decoding"] as? Boolean)?.let {
+            config = config.copy(speculative_decoding = it)
+        }
         __as_int(dict["memory_turns"])?.takeIf { it > 0 }?.let {
             config = config.copy(
                 chat_memory = SlidingWindowMemory(max_turns = it)
@@ -518,6 +533,24 @@ class VoiceAgentStateStream(
             config = config.copy(aec_playback_gate_tail_ms = it)
         }
 
+        // The app's own tools, run in Dart: each call goes over the
+        // nodes channel (`voice_agent.tool_call`) and the handler's
+        // string is what the model reads. Like the Kotlin field,
+        // they replace the `llm_tools` preset.
+        (dict["tools"] as? List<*>)?.let { list ->
+            config = config.copy(tools = __parse_tools(list))
+        }
+
+        // File audio instead of mic / speaker, for scripted runs:
+        // {kind: 'file', path, lead_ms?} hears a WAV, {kind: 'file',
+        // path} records the speech to a WAV.
+        __parse_audio_source(dict["audio_source"])?.let {
+            config = config.copy(audio_source = it)
+        }
+        __parse_audio_sink(dict["audio_sink"])?.let {
+            config = config.copy(audio_sink = it)
+        }
+
         // Custom graph nodes bridged to Dart. Each descriptor becomes a
         // FlutterBridgeNode forwarding its lifecycle over the nodes
         // channel. Only wired when the plugin supplied that channel.
@@ -545,6 +578,86 @@ class VoiceAgentStateStream(
         }
 
         return config
+    }
+
+    private fun __parse_tools(list: List<*>): List<Tool> =
+        list.mapNotNull { raw ->
+            val m = raw as? Map<*, *> ?: return@mapNotNull null
+            val name = m["name"] as? String ?: return@mapNotNull null
+            @Suppress("UNCHECKED_CAST")
+            val params = m["parameters"] as? Map<String, Any?>
+                ?: mapOf(
+                    "type" to "object",
+                    "properties" to emptyMap<String, Any?>(),
+                )
+            Tool(
+                name = name,
+                description = m["description"] as? String ?: "",
+                parameters = params,
+                execute = { call -> __call_dart_tool(call.name,
+                    call.arguments) },
+            )
+        }
+
+    /** Run a tool's Dart handler; its string goes to the model. */
+    private suspend fun __call_dart_tool(
+        name: String,
+        arguments: Map<String, Any?>,
+    ): String {
+        val channel = __nodes_channel
+            ?: return __tool_error("no Dart handler")
+        val reply = CompletableDeferred<String>()
+        withContext(Dispatchers.Main) {
+            channel.invokeMethod(
+                "voice_agent.tool_call",
+                mapOf("name" to name, "arguments" to arguments),
+                object : MethodChannel.Result {
+                    override fun success(result: Any?) {
+                        reply.complete(result?.toString() ?: "")
+                    }
+                    override fun error(
+                        code: String,
+                        message: String?,
+                        details: Any?,
+                    ) {
+                        reply.complete(__tool_error(message ?: code))
+                    }
+                    override fun notImplemented() {
+                        reply.complete(__tool_error("no Dart handler"))
+                    }
+                },
+            )
+        }
+        return reply.await()
+    }
+
+    private fun __tool_error(message: String): String =
+        org.json.JSONObject(
+            mapOf("ok" to false, "error" to message)
+        ).toString()
+
+    private fun __parse_audio_source(v: Any?): AudioSource? {
+        val m = v as? Map<*, *> ?: return null
+        val kind = m["kind"] as? String
+        require(kind == "file") {
+            "audio_source kind must be 'file' (got $kind)"
+        }
+        val path = m["path"] as? String
+        require(!path.isNullOrEmpty()) { "audio_source needs a path" }
+        return WavFileAudioSource(
+            path, lead_ms = __as_int(m["lead_ms"]) ?: 0,
+        )
+    }
+
+    private fun __parse_audio_sink(v: Any?): AudioSink? {
+        val m = v as? Map<*, *> ?: return null
+        val kind = m["kind"] as? String
+        require(kind == "file") {
+            "audio_sink kind must be 'file' (got $kind)"
+        }
+        val path = m["path"] as? String
+        require(!path.isNullOrEmpty()) { "audio_sink needs a path" }
+        return WavFileAudioSink(path)
     }
 
     private fun __as_int(v: Any?): Int? = when (v) {

@@ -157,4 +157,21 @@ void main() {
     expect(empty.words, isNull);
     expect(empty.timestamp_mode, ASRTimestampMode.NONE);
   });
+
+  test('transcript mode is on the wire only when set', () {
+    expect(
+      const ASRGenerationConfig().to_json().containsKey('transcript_mode'),
+      isFalse,
+    );
+    expect(
+      const ASRGenerationConfig(transcript_mode: ASRTranscriptMode.CLEAN)
+          .to_json()['transcript_mode'],
+      'CLEAN',
+    );
+    expect(
+      ASRTranscriptMode.values.map((m) => m.name).toList(),
+      ['VERBATIM', 'CLEAN'],
+    );
+    expect(ASRGenerationConfig.field_names, contains('transcript_mode'));
+  });
 }

@@ -113,7 +113,11 @@ class InferStreamHandler(
         val push =
             (input_json["stream_mode"] as? String) == "push"
         if (push) {
-            __start_push(stream_id, model_name)
+            __start_push(
+                stream_id,
+                model_name,
+                emotion = input_json["emotion"] as? String,
+            )
         } else {
             __start_one_shot(stream_id, model_name, input_json)
         }
@@ -153,16 +157,21 @@ class InferStreamHandler(
     /**
      * Open a live [TTSStreamer] and collect its `output` so each
      * pushed sentence synthesizes as it arrives. Open failures
-     * (unknown / non-TTS model) surface as a terminal error event.
+     * (unknown / non-TTS model, an emotion the model does not
+     * take) surface as a terminal error event.
      */
     private fun __start_push(
         stream_id: String,
         model_name: String,
+        emotion: String?,
     ) {
         val sink = __event_sink ?: return
 
         val streamer = try {
-            TheStageAI.open_tts_streamer(model_name = model_name)
+            TheStageAI.open_tts_streamer(
+                model_name = model_name,
+                emotion = emotion,
+            )
         } catch (e: Exception) {
             try {
                 sink.success(

@@ -292,7 +292,7 @@ uninstalled.
 | Call | Frees |
 |---|---|
 | `remove_model(model_type:, repository:)` | One installed model. Throws while a model of that type is loaded (stop it first) or still starting or downloading (wait for it). It downloads again on its next load. |
-| `delete_model(engines_path, revision)` (Kotlin) | Every installed copy of one HF repo, on every variant, including a Play AI pack whose signed manifest names that repo. `revision` limits it to one commit. A local folder or archive is never deleted. Returns a `ModelDeletion`: `freed_bytes` and the `revisions` removed; a second call frees 0. Throws while a model of that type is loaded or starting. |
+| `delete_model(engines_path, revision)` (Kotlin) | Every installed copy of one HF repo, on every variant, including a Play AI pack of that repo. `revision` limits it to one commit. A local folder or archive is never deleted. Returns a `ModelDeletion`: `freed_bytes` and the `revisions` removed; a second call frees 0. Throws while a model of that type is loaded or starting. |
 | `maintain()` | Everything nothing claims: revisions an update replaced, models your app no longer loads, and downloads abandoned more than a day ago. Safe to call at any time; loaded models are never touched. Returns a `SweepResult`: `freed_bytes` and the `removed_paths` count. |
 | `reset_models()` | Every staged model and the download cache, to start over. Throws while any model is loaded, starting or downloading. |
 
@@ -417,6 +417,10 @@ Each of the three returns the current component list as
 `[{ "id": String, "state": "loaded" | "unloaded" }, …]`. `load` /
 `unload` are idempotent — a component already in the requested state is
 left as-is.
+
+A speech request (`infer` / `infer_stream`) on a NeuTTS or Whisper model
+with an unloaded component fails with an error that names the component;
+call `load_components` first.
 
 ## Bundled Engines
 

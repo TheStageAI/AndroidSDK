@@ -38,6 +38,7 @@ internal object MethodChannels {
     const val ASR_ENGINE_VAD_PROBABILITIES =
         "thestage_android_sdk/asr_engine_vad_probabilities"
     const val LOGS = "thestage_android_sdk/logs"
+    const val NPU_SESSION = "thestage_android_sdk/npu_session"
 }
 
 // ----------------------------------------------------------------------
@@ -75,6 +76,13 @@ internal object MethodRoute {
     const val REPAIR_MODEL = "repair_model"
     const val MAINTAIN_MODELS = "maintain_models"
     const val RESET_MODELS = "reset_models"
+
+    // Voices cloned on the device.
+    const val CLONE_VOICE = "clone_voice"
+    const val CLONED_VOICES = "cloned_voices"
+    const val DELETE_CLONED_VOICE = "delete_cloned_voice"
+    const val RENAME_CLONED_VOICE = "rename_cloned_voice"
+    const val IMPORT_VOICE = "import_voice"
 
     const val INFER = "infer"
     const val START_STREAM = "start_stream"
@@ -132,4 +140,6 @@ internal object MethodRoute {
     const val ANDROID_CHECK_MODEL_AVAILABILITY =
         "check_model_availability"
     const val ANDROID_CANCEL_START_MODEL = "cancel_start_model"
+    const val ANDROID_NPU_SESSION_STATE = "npu_session_state"
+    const val ANDROID_DEBUG_END_NPU_SESSION = "debug_end_npu_session"
 }

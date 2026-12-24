@@ -71,6 +71,8 @@ print(out['embedding_space_id']);
 | `audio_path` | String | none | An audio file, EmbeddingGemma 2 only |
 | `video_path` | String | none | A video file, EmbeddingGemma 2 only |
 | `max_frames` | Int | the model's | Video frames at most; see [Video](#video) |
+| `chunk_size` | Int | the window | Most tokens of a piece of a long text, at least 8; see [Long text](#long-text) |
+| `chunk_overlap` | Int | 0 | Sentences a piece repeats from the one before |
 
 Give `text`, a media path, or both. Paths are files the app can read.
 On EmbeddingGemma-300m, `task` or a `dimension` other than 768 fails
@@ -88,8 +90,10 @@ The response is a single-element list:
 | `embedding_dim` | Int | Length of the vector |
 | `dimension` | Int | Length of the vector; EmbeddingGemma 2 only |
 | `embedding_space_id` | String | Vectors compare only when this matches; EmbeddingGemma 2 only |
-| `token_count` | Int | Tokens of the input sequence; EmbeddingGemma 2 only |
-| `truncated` | Bool | Input was dropped; EmbeddingGemma 2 only |
+| `token_count` | Int | Tokens embedded, of all pieces; EmbeddingGemma 2 only |
+| `truncated` | Bool | Input was dropped (audio past its limit); EmbeddingGemma 2 only |
+| `num_chunks` | Int | Pieces the text was split into, 1 when it fits; text without media only |
+| `chunks` | List | Per piece: `index`, `text`, `start`, `end`, `token_count`, `embedding`, `embedding_b64`; text without media only |
 
 `embedding_space_id` names the model and ends with `@<dimension>`.
 Store it next to each vector and compare only vectors with the same
@@ -122,14 +126,28 @@ the list of valid ones.
 
 One pass reads up to **2048 tokens**, prompt included.
 
-- **EmbeddingGemma 2** cuts a longer text at that window: the rest is
-  not embedded, and the result has `truncated: true`. Split long
-  documents yourself and embed each piece.
-- **EmbeddingGemma-300m** reads a longer text in 2048-token pieces
-  and returns their average, weighted by token count and normalized.
+A longer text is split into pieces of whole sentences, as many as
+fit. Each piece is embedded after the `task` prompt, and `embedding`
+is the mean of the pieces' vectors, weighted by `token_count` and
+normalized. Nothing is dropped.
 
-A text plus media input that passes the window fails the call; it
-is never cut.
+- `chunks` holds each piece with its own vector and its `start` and
+  `end` (UTF-16 offsets into your text). To search long documents,
+  index these vectors: one mean over many topics matches each of
+  them weakly.
+- `chunk_size` makes the pieces smaller, and also splits a text that
+  would fit. It counts a piece's two special tokens, not the prompt.
+- `chunk_overlap` repeats that many sentences from the piece before.
+- A sentence longer than a piece is cut between tokens; its parts
+  carry the whole sentence's offsets.
+
+**Coming from SDK 1.2 or older?** Vectors of texts longer than 2048
+tokens have changed: EmbeddingGemma 2 used to drop the rest, and
+EmbeddingGemma-300m split at fixed token counts. Index such texts
+again. Vectors of texts that fit are the same.
+
+With media, `chunk_size` and `chunk_overlap` are ignored, and an
+input that passes the window fails the call; it is never cut.
 
 ## Media inputs
 
@@ -177,7 +195,8 @@ offering the feature.
 - EmbeddingGemma 2: `task` (`query` / `document` / `STS` / ...) and
   `dimension` (768, 512, 256, 128); compare only vectors with equal
   `embedding_space_id`.
-- EmbeddingGemma 2 cuts text past 2048 tokens (`truncated`);
-  EmbeddingGemma-300m averages 2048-token pieces.
+- Text past 2048 tokens is split at sentence ends and averaged; for
+  search in long documents, index the vectors in `chunks`
+  (`chunk_size`, `chunk_overlap`).
 - Media are file paths: `image_path`, `audio_path`, `video_path`
   (+ `max_frames`).

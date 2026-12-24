@@ -1,7 +1,16 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// AGP 9 built-in Kotlin compiles Kotlin itself and rejects
+// org.jetbrains.kotlin.android. Apply the Kotlin plugin only
+// when AGP does not (AGP 8, or AGP 9 with built-in Kotlin off).
+if (extensions.findByName("kotlin") == null) {
+    apply(plugin = "org.jetbrains.kotlin.android")
 }
 
 android {
@@ -10,7 +19,6 @@ android {
     // Pin the NDK the bundled plugins (jni / sonic / espeak-ng) build
     // against — silences the AGP "plugin requires NDK 28.2" warning.
     ndkVersion = "28.2.13676358"
-
 
     defaultConfig {
         applicationId = "com.example.tutor_small_llms"
@@ -37,27 +45,29 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(
-                org.jetbrains.kotlin.gradle.dsl
-                    .JvmTarget.JVM_17
-            )
-        }
-    }
-
     lint {
         abortOnError = false
         checkReleaseBuilds = false
     }
 
     packaging {
+        // Extract the native libraries on install, so the NPU
+        // runtime opens its modules from there and skips the
+        // one-time copy into app storage.
+        // AGP 9 rejects android:extractNativeLibs in the
+        // manifest; this setting works on AGP 8 and 9.
+        jniLibs.useLegacyPackaging = true
         // TheStageCore.aar and the espeak build both carry
         // libc++_shared.so.
         jniLibs.pickFirsts.add(
             "lib/arm64-v8a/libc++_shared.so"
         )
     }
+}
+
+// Same target under either Kotlin set-up.
+tasks.withType<KotlinJvmCompile>().configureEach {
+    compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 }
 
 dependencies {
